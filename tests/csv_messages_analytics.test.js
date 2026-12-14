@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseCSV, parseCSVObjects, toCSV, normalizeHeader, normalizePhone, normalizeDate, mapStudentRows } from '../src/lib/calc/csv.js';
+import { parseCSV, parseCSVObjects, sheetGridToObjects, pickStudentSheet, toCSV, normalizeHeader, normalizePhone, normalizeDate, mapStudentRows } from '../src/lib/calc/csv.js';
 import { renderTemplate, studentVars, whatsappLink, smsLink, telLink, TEMPLATE_VARIABLES } from '../src/lib/calc/messages.js';
 import { classStats, averageTrend, trendDirection, mostImproved } from '../src/lib/calc/analytics.js';
 
@@ -86,6 +86,57 @@ describe('student import mapping', () => {
     const { students, errors } = mapStudentRows(rows, headers);
     expect(students).toHaveLength(1);
     expect(errors[0]).toMatch(/Row 2/);
+  });
+});
+
+describe('spreadsheet grids (Excel .xlsx import)', () => {
+  it('converts a sheet grid to objects: date cells to YYYY-MM-DD, numbers to strings, empty rows dropped', () => {
+    // Dates arrive as UTC-midnight Date objects (how spreadsheet readers interpret serials).
+    const grid = [
+      ['Full Name', 'Date of Birth', 'Guardian Phone', 'Index Number'],
+      ['Kofi Mensah', new Date(Date.UTC(2014, 4, 12)), 244123456, 7],
+      [null, null, null, null], // blank separator row in the sheet — skipped
+      ['Ama Owusu', '2014-08-03', '0201234567', 'STU002'],
+    ];
+    const { headers, rows } = sheetGridToObjects(grid);
+    expect(headers).toEqual(['Full Name', 'Date of Birth', 'Guardian Phone', 'Index Number']);
+    expect(rows).toEqual([
+      { 'Full Name': 'Kofi Mensah', 'Date of Birth': '2014-05-12', 'Guardian Phone': '244123456', 'Index Number': '7' },
+      { 'Full Name': 'Ama Owusu', 'Date of Birth': '2014-08-03', 'Guardian Phone': '0201234567', 'Index Number': 'STU002' },
+    ]);
+  });
+
+  it('formats date cells in UTC so no timezone can shift the day back', () => {
+    const { rows } = sheetGridToObjects([['Name', 'Date of Birth'], ['Kofi', new Date(Date.UTC(2014, 4, 12))]]);
+    expect(rows[0]['Date of Birth']).toBe('2014-05-12');
+  });
+
+  it('a UTC-midnight date cell flows through mapStudentRows correctly', () => {
+    const grid = [
+      ['Full Name', 'Gender', 'Date of Birth', 'Guardian Phone', 'Class'],
+      ['Kofi Mensah', 'M', new Date(Date.UTC(2014, 4, 12)), '0244123456', 'Basic 1'],
+    ];
+    const { headers, rows } = sheetGridToObjects(grid);
+    const { students } = mapStudentRows(rows, headers);
+    expect(students[0]).toMatchObject({ name: 'Kofi Mensah', gender: 'M', date_of_birth: '2014-05-12', guardian_phone: '+233244123456', class_name: 'Basic 1' });
+  });
+
+  it('picks the student-list sheet even when another sheet comes first', () => {
+    const sheets = [
+      { sheet: 'How to fill', data: [['How to fill this template'], ['1. Replace the examples']] },
+      { sheet: 'Students', data: [['Full Name', 'Class'], ['Kofi Mensah', 'Basic 1']] },
+    ];
+    expect(pickStudentSheet(sheets)).toEqual([['Full Name', 'Class'], ['Kofi Mensah', 'Basic 1']]);
+  });
+
+  it('falls back to the first non-empty sheet when nothing matches student columns', () => {
+    const sheets = [
+      { sheet: 'Empty', data: [] },
+      { sheet: 'Other', data: [['Col A'], ['1']] },
+    ];
+    expect(pickStudentSheet(sheets)).toEqual([['Col A'], ['1']]);
+    expect(pickStudentSheet([])).toEqual([]);
+    expect(pickStudentSheet(undefined)).toEqual([]);
   });
 });
 

@@ -14,7 +14,7 @@ import { db } from '../db/db.js';
 import { addStudent, updateStudent, deleteStudent, enrollStudent, importStudents, unenrollStudent } from '../db/ops.js';
 import { promoteClass } from '../db/school.js';
 import { LEVELS } from '../../shared/constants.js';
-import { parseCSVObjects, mapStudentRows, toCSV, normalizePhone } from '../lib/calc/csv.js';
+import { parseCSVObjects, mapStudentRows, sheetGridToObjects, pickStudentSheet, normalizePhone } from '../lib/calc/csv.js';
 import { resizeImageFile } from '../lib/image.js';
 import { formatDate } from '../lib/calc/attendance.js';
 
@@ -304,9 +304,26 @@ function ImportPanel({ schoolId, year, classes, onDone }) {
   async function loadFile(file) {
     if (!file) return;
     setFileName(file.name);
-    const content = await file.text();
-    setText(content);
-    analyze(content);
+    try {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.xlsx') || lower.endsWith('.xlsm')) {
+        // Excel workbook, uploaded as-is: read every sheet and use the one that
+        // looks like a student list (works for the app's template and any other .xlsx).
+        const { default: readXlsxFile } = await import('read-excel-file/universal-single-thread');
+        const sheets = await readXlsxFile(await file.arrayBuffer(), { trim: true });
+        const { headers, rows } = sheetGridToObjects(pickStudentSheet(sheets));
+        const { students, errors } = mapStudentRows(rows, headers);
+        setParsed({ headers, rows, students, errors });
+        setText('');
+      } else {
+        const content = await file.text();
+        setText(content);
+        analyze(content);
+      }
+    } catch {
+      setParsed(null);
+      toast('Could not read that file. Upload the .xlsx template, or save your sheet as CSV and try again.', 'error');
+    }
   }
 
   function analyze(content) {
@@ -349,30 +366,21 @@ function ImportPanel({ schoolId, year, classes, onDone }) {
     finally { setBusy(false); }
   }
 
-  function downloadTemplate() {
-    const csv = toCSV([
-      ['Kofi Mensah', 'STU001', 'M', '2014-05-12', 'Mr. Mensah', '0244123456', classes[0]?.name || 'JHS 1'],
-      ['Ama Owusu', 'STU002', 'F', '2014-08-03', 'Mrs. Owusu', '0201234567', classes[0]?.name || 'JHS 1'],
-    ], ['Full Name', 'Index Number', 'Gender', 'Date of Birth', 'Guardian Name', 'Guardian Phone', 'Class']);
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = 'students-template.csv'; a.click();
-    URL.revokeObjectURL(a.href);
-  }
+
 
   return (
     <div className="space-y-4">
       <Card className="p-5">
         <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Import students from Excel or CSV</h2>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-zinc-600 dark:text-zinc-300">
-          <li>In Excel or Google Sheets, make columns: <strong>Full Name, Index Number, Gender, Date of Birth, Guardian Name, Guardian Phone, Class</strong>.</li>
-          <li>Save as <strong>CSV</strong> (File → Save As → CSV), or copy the sheet and paste it below.</li>
-          <li>Choose the file or paste, check the preview, then import.</li>
+          <li>Download the <strong>Excel template</strong> and replace the example rows with your students — columns: <strong>Full Name, Index Number, Gender, Date of Birth, Guardian Name, Guardian Phone, Class</strong>.</li>
+          <li>Upload the same <strong>.xlsx</strong> file here — no need to convert it. (Saving as <strong>CSV</strong>, or copying the sheet and pasting it below, also works.)</li>
+          <li>Check the preview, choose the class for rows without one, then import.</li>
         </ol>
         <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" className="btn-secondary" onClick={() => fileRef.current?.click()}><Upload className="size-4" />Choose CSV file</button>
-          <input ref={fileRef} type="file" accept=".csv,text/csv,text/plain" className="hidden" onChange={(e) => loadFile(e.target.files?.[0])} />
-          <button type="button" className="btn-ghost" onClick={downloadTemplate}><FileSpreadsheet className="size-4" />Download template</button>
+          <button type="button" className="btn-secondary" onClick={() => fileRef.current?.click()}><Upload className="size-4" />Choose spreadsheet file</button>
+          <input ref={fileRef} type="file" accept=".xlsx,.xlsm,.csv,text/csv,text/plain" className="hidden" onChange={(e) => loadFile(e.target.files?.[0])} />
+          <a className="btn-ghost" href={`${import.meta.env.BASE_URL}students-import-template.xlsx`} download><FileSpreadsheet className="size-4" />Download Excel template</a>
         </div>
         <div className="mt-3">
           <Field label="Or paste rows here (from Excel / Google Sheets)">
