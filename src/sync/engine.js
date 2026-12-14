@@ -158,7 +158,10 @@ export async function syncNow({ force = false } = {}) {
       let subscription = null;
 
       async function request(body) {
-        const res = await api('/sync', { method: 'POST', token: session.token, body });
+        // Slow networks / big outboxes need more than the default 20 s (the serverless
+        // function allows up to 60 s). A timeout mid-push used to leave the outbox
+        // uncleared, so the same batch was pushed again every cycle.
+        const res = await api('/sync', { method: 'POST', token: session.token, body, timeout: 55000 });
         serverTime = res.server_time || serverTime;
         if (res.subscription) subscription = res.subscription;
         const pageStats = await applyRemote(res.tables, pendingByTable);

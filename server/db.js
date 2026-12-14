@@ -43,8 +43,11 @@ export async function getMeta(key, fallback = null) { return (await getStore()).
 export async function setMeta(key, value) { return (await getStore()).setMeta(key, value); }
 export async function currentSeq() { return (await getStore()).currentSeq(); }
 export async function nextSeq() { return (await getStore()).nextSeq(); }
+export async function allocSeq(count) { return (await getStore()).allocSeq(count); }
 export async function getRecord(tbl, id) { return (await getStore()).getRecord(tbl, id); }
+export async function getRecords(tbl, ids) { return (await getStore()).getRecords(tbl, ids); }
 export async function putRecord(tbl, record) { return (await getStore()).putRecord(tbl, record); }
+export async function putRecords(tbl, records) { return (await getStore()).putRecords(tbl, records); }
 export async function deleteRecord(tbl, id) { return (await getStore()).deleteRecord(tbl, id); }
 export async function listRecords(tbl, opts) { return (await getStore()).listRecords(tbl, opts); }
 export async function recordsAfter(seq, limit) { return (await getStore()).recordsAfter(seq, limit); }

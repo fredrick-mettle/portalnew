@@ -224,6 +224,72 @@ describe('sync', () => {
   });
 });
 
+describe('sync is idempotent, batched, and records device activity', () => {
+  it('re-pushing the exact same records changes nothing and does not move the sequence', async () => {
+    const store = await getStore();
+    const batch = [rec('idem-1', schoolId, { name: 'Idem One' }), rec('idem-2', schoolId, { name: 'Idem Two' })];
+    const first = await call('POST', '/api/sync', { token: adminToken, body: { device_id: 'dev-idem', since: 0, changes: { students: batch } } });
+    expect(first.data.applied_count).toBe(2);
+    const seqAfterFirst = await store.currentSeq();
+    // Same records again (a retry after a dropped response): nothing applied, no seq used.
+    const second = await call('POST', '/api/sync', { token: adminToken, body: { device_id: 'dev-idem', since: 0, changes: { students: batch } } });
+    expect(second.status).toBe(200);
+    expect(second.data.applied_count).toBe(0);
+    expect(second.data.rejected).toHaveLength(0);
+    expect(second.data.conflicts).toHaveLength(0);
+    expect(await store.currentSeq()).toBe(seqAfterFirst);
+  });
+
+  it('a genuine edit with a newer updated_at is applied and moves the sequence', async () => {
+    const store = await getStore();
+    const before = await store.currentSeq();
+    const edited = rec('idem-1', schoolId, { name: 'Idem One edited' });
+    edited.updated_at = new Date(Date.now() + 5000).toISOString();
+    const r = await call('POST', '/api/sync', { token: adminToken, body: { device_id: 'dev-idem', since: 0, changes: { students: [edited] } } });
+    expect(r.data.applied_count).toBe(1);
+    expect(await store.currentSeq()).toBeGreaterThan(before);
+    // Another device pulling from just before the edit sees it.
+    const pull = await call('POST', '/api/sync', { token: adminToken, body: { device_id: 'dev-other', since: before, changes: {} } });
+    expect(pull.data.tables.students.find((s) => s.id === 'idem-1').name).toBe('Idem One edited');
+  });
+
+  it('dedupes repeated ids in one push and handles batches larger than one write chunk', async () => {
+    const same = rec('idem-dup', schoolId, { name: 'First' });
+    const sameNewer = { ...same, name: 'Second', updated_at: new Date(Date.now() + 1000).toISOString() };
+    const dup = await call('POST', '/api/sync', { token: adminToken, body: { device_id: 'dev-idem', since: 0, changes: { students: [same, sameNewer] } } });
+    expect(dup.data.applied_count).toBe(1);
+
+    const many = [];
+    for (let i = 0; i < 450; i++) many.push(rec(`chunk-${i}`, schoolId, { name: `Chunk ${i}` }));
+    const r = await call('POST', '/api/sync', { token: adminToken, body: { device_id: 'dev-chunk', since: 0, changes: { students: many } } });
+    expect(r.data.applied_count).toBe(450);
+    const seqs = new Set(r.data.applied.map((a) => a.seq));
+    expect(seqs.size).toBe(450);
+  });
+
+  it('records a _last_sync marker for the device and shows it in the super admin panel', async () => {
+    const r = await call('POST', '/api/sync', { token: adminToken, body: { device_id: 'dev-marker', since: 0, changes: {} } });
+    expect(r.status).toBe(200);
+    const schools = await call('GET', '/api/admin/schools', { token: superToken });
+    const school = schools.data.schools.find((s) => s.id === schoolId);
+    expect(typeof school.last_sync).toBe('string');
+    expect(Date.parse(school.last_sync)).toBeGreaterThan(Date.now() - 60000);
+    const stats = await call('GET', '/api/admin/stats', { token: superToken });
+    expect(stats.data.devices).toBeGreaterThanOrEqual(1);
+    expect(stats.data.synced_last_24h.some((s) => s.school_id === schoolId)).toBe(true);
+  });
+
+  it('does not echo _last_sync markers to devices and ignores markers pushed by clients', async () => {
+    const fake = rec(`${schoolId}:_last_sync:evil`, schoolId, { key: '_last_sync', value: { at: '2020-01-01T00:00:00.000Z', device_id: 'evil' } });
+    const pull = await call('POST', '/api/sync', {
+      token: adminToken, body: { device_id: 'dev-evil', since: 0, changes: { settings: [fake] } },
+    });
+    expect(pull.data.applied_count).toBe(0);
+    expect((pull.data.tables.settings || []).some((s) => s.key === '_last_sync')).toBe(false);
+  });
+});
+
+
 describe('adopting an offline-created school', () => {
   async function localSchool(username) {
     const pw = await hashPassword('offlinepass');

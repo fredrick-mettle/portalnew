@@ -79,6 +79,12 @@ export function createSqliteStore({ file }) {
     writeMeta('seq', cachedSeq);
     return cachedSeq;
   }
+  /** Reserve `count` sequence numbers at once; returns the last one. */
+  function allocSeqSync(count) {
+    cachedSeq = currentSeqSync() + Math.max(0, Number(count) || 0);
+    writeMeta('seq', cachedSeq);
+    return cachedSeq;
+  }
   function putRecordSync(tbl, record) {
     const seq = nextSeqSync();
     db.prepare(`
@@ -106,6 +112,41 @@ export function createSqliteStore({ file }) {
       });
     },
     putRecord(tbl, record) { return run(() => putRecordSync(tbl, record)); },
+    allocSeq(count) { return run(() => allocSeqSync(count)); },
+    getRecords(tbl, ids) {
+      return run(() => {
+        if (!ids || ids.length === 0) return [];
+        const out = [];
+        for (let i = 0; i < ids.length; i += 400) { // keep the SQL small; SQLite caps bound params
+          const chunk = ids.slice(i, i + 400);
+          const marks = chunk.map(() => '?').join(', ');
+          const rows = db.prepare(`SELECT data FROM records WHERE tbl = ? AND id IN (${marks})`).all(tbl, ...chunk);
+          for (const r of rows) out.push(JSON.parse(r.data));
+        }
+        return out;
+      });
+    },
+    putRecords(tbl, records) {
+      return run(() => {
+        if (!records || records.length === 0) return [];
+        const stmt = db.prepare(`
+          INSERT INTO records (tbl, id, school_id, updated_at, deleted_at, last_seq, data)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(tbl, id) DO UPDATE SET
+            school_id = excluded.school_id, updated_at = excluded.updated_at,
+            deleted_at = excluded.deleted_at, last_seq = excluded.last_seq, data = excluded.data
+        `);
+        const endSeq = allocSeqSync(records.length);
+        const firstSeq = endSeq - records.length + 1;
+        const out = [];
+        records.forEach((record, i) => {
+          const seq = firstSeq + i;
+          stmt.run(tbl, record.id, record.school_id ?? null, record.updated_at, record.deleted_at ?? null, seq, JSON.stringify(record));
+          out.push({ id: record.id, seq });
+        });
+        return out;
+      });
+    },
     listRecords(tbl, { schoolId } = {}) {
       return run(() => {
         const rows = schoolId

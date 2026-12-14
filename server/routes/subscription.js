@@ -37,7 +37,9 @@ adminRouter.get('/schools', requireAuth, requireRole('super_admin'), wrap(async 
     const sub = await refreshSubscription(school.id);
     const users = allUsers.filter((u) => u.school_id === school.id && !u.deleted_at);
     const students = allStudents.filter((s) => s.school_id === school.id && !s.deleted_at);
-    const lastSync = allSettings.filter((s) => s.school_id === school.id && s.key === '_last_sync').map((s) => s.value).sort().pop() || null;
+    const lastSync = allSettings
+      .filter((s) => s.school_id === school.id && s.key === '_last_sync' && s.value?.at)
+      .map((s) => s.value.at).sort().pop() || null;
     schools.push({
       id: school.id, name: school.name, phone: school.phone || '', email: school.email || '',
       created_at: school.created_at, deleted_at: school.deleted_at || null,

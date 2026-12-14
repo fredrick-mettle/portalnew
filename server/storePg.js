@@ -111,11 +111,18 @@ export function createPgStore({ connectionString }) {
       const res = await q().query("SELECT seq FROM server_meta WHERE key = 'seq'");
       return res.rows.length ? Number(res.rows[0].seq) : 0;
     },
-    async nextSeq() {
-      const res = await q().query("UPDATE server_meta SET seq = seq + 1 WHERE key = 'seq' RETURNING seq");
+    async nextSeq() { return store.allocSeq(1); },
+    /** Reserve `count` consecutive sequence numbers in one query; returns the last one used. */
+    async allocSeq(count) {
+      const n = Math.max(0, Number(count) || 0);
+      if (n === 0) return store.currentSeq();
+      const res = await q().query('UPDATE server_meta SET seq = seq + $1 WHERE key = \'seq\' RETURNING seq', [n]);
       if (res.rows.length) return Number(res.rows[0].seq);
-      await q().query("INSERT INTO server_meta (key, value, seq) VALUES ('seq', '0'::jsonb, 1) ON CONFLICT (key) DO UPDATE SET seq = server_meta.seq + 1 RETURNING seq");
-      return store.currentSeq();
+      const ins = await q().query(
+        "INSERT INTO server_meta (key, value, seq) VALUES ('seq', '0'::jsonb, $1) ON CONFLICT (key) DO UPDATE SET seq = server_meta.seq + $1 RETURNING seq",
+        [n],
+      );
+      return Number(ins.rows[0].seq);
     },
 
     // ---- records ----
@@ -133,6 +140,41 @@ export function createPgStore({ connectionString }) {
           deleted_at = EXCLUDED.deleted_at, last_seq = EXCLUDED.last_seq, data = EXCLUDED.data
       `, [tbl, record.id, record.school_id ?? null, record.updated_at, record.deleted_at ?? null, seq, JSON.stringify(record)]);
       return seq;
+    },
+    /** Read several records of one table in a single query (missing ids are simply absent). */
+    async getRecords(tbl, ids) {
+      if (!ids || ids.length === 0) return [];
+      const res = await q().query('SELECT data FROM records WHERE tbl = $1 AND id = ANY($2::text[])', [tbl, ids]);
+      return res.rows.map((r) => r.data);
+    },
+    /**
+     * Store many records of one table in a few queries: reserve a block of sequence numbers
+     * once, then upsert in chunks (each chunk is one round trip). Returns [{ id, seq }].
+     */
+    async putRecords(tbl, records) {
+      if (!records || records.length === 0) return [];
+      const out = [];
+      const CHUNK = 400; // 400 rows x 7 params = 2800 bind params per statement (Postgres max is 65535)
+      for (let offset = 0; offset < records.length; offset += CHUNK) {
+        const chunk = records.slice(offset, offset + CHUNK);
+        const endSeq = await store.allocSeq(chunk.length);
+        const firstSeq = endSeq - chunk.length + 1;
+        const params = [];
+        const tuples = chunk.map((record, i) => {
+          const base = params.length;
+          params.push(tbl, record.id, record.school_id ?? null, record.updated_at, record.deleted_at ?? null, firstSeq + i, JSON.stringify(record));
+          return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}::jsonb)`;
+        });
+        await q().query(`
+          INSERT INTO records (tbl, id, school_id, updated_at, deleted_at, last_seq, data)
+          VALUES ${tuples.join(', ')}
+          ON CONFLICT (tbl, id) DO UPDATE SET
+            school_id = EXCLUDED.school_id, updated_at = EXCLUDED.updated_at,
+            deleted_at = EXCLUDED.deleted_at, last_seq = EXCLUDED.last_seq, data = EXCLUDED.data
+        `, params);
+        chunk.forEach((record, i) => out.push({ id: record.id, seq: firstSeq + i }));
+      }
+      return out;
     },
     async listRecords(tbl, { schoolId } = {}) {
       const res = schoolId
