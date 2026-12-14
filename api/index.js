@@ -70,14 +70,17 @@ function sendStartupError(req, res, err) {
 }
 
 export default async function handler(req, res) {
+  normalizeUrl(req);
+  // The health check must always answer (with the error details), even when storage is down.
+  if (req.url === '/api/health' || req.url.startsWith('/api/health?')) {
+    return app(req, res);
+  }
   try {
     await ensureReady();
   } catch (err) {
     console.error('[SchoolPortal] start-up failed:', err);
-    normalizeUrl(req);
     sendStartupError(req, res, err);
     return;
   }
-  normalizeUrl(req);
   return app(req, res);
 }

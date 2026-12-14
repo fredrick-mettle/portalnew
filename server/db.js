@@ -25,9 +25,11 @@ async function createStore() {
   return createSqliteStore({ file: dbFile });
 }
 
-/** The active store (created once per process). */
+/** The active store (created once per process; retried after a failed start-up). */
 export function getStore() {
-  if (!storePromise) storePromise = createStore();
+  if (!storePromise) {
+    storePromise = createStore().catch((err) => { storePromise = null; throw err; });
+  }
   return storePromise;
 }
 

@@ -33,7 +33,8 @@ async function checkHealth() {
     lines.push(`Storage: ${process.env.DATABASE_URL ? 'Postgres (Supabase)' : 'SQLite file'} — reachable (seq ${seq})`);
   } catch (err) {
     ok = false;
-    lines.push(`Storage check failed: ${err && err.message ? err.message : String(err)}`);
+    const code = err && err.code ? ` [${err.code}]` : '';
+    lines.push(`Storage check failed${code}: ${err && err.message ? err.message : String(err)}`);
   }
   return { ok, lines };
 }
@@ -46,10 +47,11 @@ export function createApiApp() {
   app.get('/api/health', (req, res, next) => {
     // The app pings this as JSON; a browser (Accept: text/html) gets a status page
     // that also checks the storage backend, which makes deployment checks easy.
-    if (!String(req.headers.accept || '').includes('text/html')) {
-      return res.json({ ok: true, name: 'SchoolPortal API', time: new Date().toISOString() });
-    }
-    return checkHealth().then((info) => res.status(200).type('html').send(healthPage(info))).catch(next);
+    const wantsHtml = String(req.headers.accept || '').includes('text/html');
+    return checkHealth().then((info) => {
+      if (wantsHtml) return res.status(200).type('html').send(healthPage(info));
+      return res.status(info.ok ? 200 : 503).json({ ok: info.ok, name: 'SchoolPortal API', time: new Date().toISOString(), lines: info.lines });
+    }).catch(next);
   });
 
   app.use('/api', attachUser);
