@@ -17,10 +17,10 @@ function healthPage(info) {
 <style>body{font:15px/1.5 system-ui,sans-serif;margin:2rem auto;max-width:44rem;padding:0 1rem;color:#18181b}h1{font-size:1.3rem}
 .ok{color:#155035}.bad{color:#b91c1c}code{background:#f4f4f5;padding:2px 6px;border-radius:4px;word-break:break-word}</style></head><body>
 <h1>SchoolPortal API — <span class="${info.ok ? 'ok' : 'bad'}">${info.ok ? 'OK' : 'ERROR'}</span></h1>
-<ul>${rows}</ul><p><a href="/">Open the app</a></p></body></html>`;
+<ul>${rows}</ul><p><a href="/api/health?deep=1">Run the write test</a> · <a href="/">Open the app</a></p></body></html>`;
 }
 
-async function checkHealth() {
+async function checkHealth({ deep = false } = {}) {
   const lines = [];
   let ok = true;
   lines.push(`Time: ${new Date().toISOString()}`);
@@ -31,6 +31,18 @@ async function checkHealth() {
     const store = await getStore();
     const seq = await store.currentSeq();
     lines.push(`Storage: ${process.env.DATABASE_URL ? 'Postgres (Supabase)' : 'SQLite file'} — reachable (seq ${seq})`);
+    if (deep) {
+      // Write -> read -> delete a throwaway record inside one transaction, to prove writes work.
+      const id = `__healthcheck_${Date.now()}`;
+      const ts = new Date().toISOString();
+      await store.tx(async () => {
+        await store.putRecord('settings', { id, school_id: null, key: id, value: { ok: true }, created_at: ts, updated_at: ts, deleted_at: null, device_id: 'health' });
+        const back = await store.getRecord('settings', id);
+        if (!back || back.value?.ok !== true) throw new Error('write round-trip failed');
+        await store.deleteRecord('settings', id);
+      });
+      lines.push('Write test: OK (write, read back and delete in one transaction)');
+    }
   } catch (err) {
     ok = false;
     const code = err && err.code ? ` [${err.code}]` : '';
@@ -48,7 +60,8 @@ export function createApiApp() {
     // The app pings this as JSON; a browser (Accept: text/html) gets a status page
     // that also checks the storage backend, which makes deployment checks easy.
     const wantsHtml = String(req.headers.accept || '').includes('text/html');
-    return checkHealth().then((info) => {
+    const deep = req.query?.deep === '1' || req.query?.deep === 'true';
+    return checkHealth({ deep }).then((info) => {
       if (wantsHtml) return res.status(200).type('html').send(healthPage(info));
       return res.status(info.ok ? 200 : 503).json({ ok: info.ok, name: 'SchoolPortal API', time: new Date().toISOString(), lines: info.lines });
     }).catch(next);
