@@ -24,6 +24,7 @@ const en = {
   'nav.settings': 'Settings',
   'nav.superadmin': 'Super Admin',
   'nav.more': 'More',
+  'nav.guide': 'Guide',
   'nav.setup': 'School Setup',
 
   // Common actions
@@ -204,6 +205,7 @@ const tw = {
   'nav.settings': 'Nhyehyɛeɛ',
   'nav.superadmin': 'Ɔhwɛfoɔ Kɛseɛ',
   'nav.more': 'Pii',
+  'nav.guide': 'Akwan kyerɛfo',
   'nav.setup': 'Sukuu Nhyehyɛeɛ',
   'action.save': 'Sie',
   'action.saving': 'Ɛresie…',
@@ -354,6 +356,7 @@ const ga = {
   'nav.settings': 'Tsɔɔmɔi',
   'nav.superadmin': 'Nɔyelɔ Kɛse',
   'nav.more': 'Pii',
+  'nav.guide': 'Mfoniri',
   'nav.setup': 'Sukuu Tsɔɔmɔ',
   'action.save': 'Kɛ',
   'action.saving': 'Eekɛ…',
@@ -504,6 +507,7 @@ const ee = {
   'nav.settings': 'Ɖoɖowɔɖiwo',
   'nav.superadmin': 'Dzikpɔla Gã',
   'nav.more': 'Bubuwo',
+  'nav.guide': 'Mɔfia',
   'nav.setup': 'Suku ɖoɖo',
   'action.save': 'Dzra',
   'action.saving': 'Dzram…',

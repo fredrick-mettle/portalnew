@@ -139,6 +139,8 @@ export async function syncNow({ force = false } = {}) {
   running = (async () => {
     try {
       const session = await getSession();
+      // The demo school is sample data that lives on this device only — it never syncs.
+      if (session?.demo) return { ok: false, skipped: true, demo: true, error: 'Demo school data stays on this device.' };
       if (!session?.token || !session?.user) return { ok: false, skipped: true, error: 'Not signed in.' };
       if (!force && navigator.onLine === false) return { ok: false, offline: true, error: 'Offline.' };
 

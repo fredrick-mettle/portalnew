@@ -19,6 +19,7 @@ const Analytics = lazy(() => import('./pages/Analytics.jsx'));
 const SyncPage = lazy(() => import('./pages/SyncPage.jsx'));
 const SettingsPage = lazy(() => import('./pages/Settings.jsx'));
 const SuperAdmin = lazy(() => import('./pages/SuperAdmin.jsx'));
+const Guide = lazy(() => import('./pages/Guide.jsx'));
 
 function FullScreenLoader() {
   return (
@@ -77,6 +78,7 @@ function AppRoutes() {
           <Route path="/analytics" element={<Guard roles={['school_admin', 'headteacher', 'accountant']}><Analytics /></Guard>} />
           <Route path="/sync" element={<SyncPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/guide" element={<Guide />} />
           <Route path="/more" element={<MorePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

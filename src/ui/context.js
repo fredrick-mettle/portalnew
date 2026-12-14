@@ -133,6 +133,7 @@ export function useAppState() {
       // A session whose token expired (after 30 days) or that signed in offline without a stored
       // token needs an online sign-in to resume syncing. Skip quietly and flag it for the badge.
       const current = await getSession();
+      if (current?.demo) { setSyncState((s) => ({ ...s, syncing: false, needsSignIn: false, failed: 0 })); return; }
       if (current && !current.token && !current.offlineCreated) {
         const pendingFor = (await db.outbox.count()) > 0;
         setSyncState((s) => ({ ...s, syncing: false, needsSignIn: true, pendingFor }));
@@ -181,6 +182,26 @@ export function useAppState() {
   const login = useCallback(async ({ username, password }) => {
     const clean = String(username || '').trim().toLowerCase();
     if (!clean || !password) return { error: 'Enter your username and password.' };
+
+    // Demo-school accounts live on this device only (never sent to the server).
+    const demoId = await getMeta('demo_school_id', null);
+    if (demoId) {
+      const demoUsers = (await db.users.where('school_id').equals(demoId).toArray()).filter((u) => !u.deleted_at);
+      const demoUser = demoUsers.find((u) => String(u.username || '').toLowerCase() === clean);
+      if (demoUser) {
+        const ok = await verifyPassword(password, demoUser);
+        if (!ok) return { error: 'Incorrect username or password.' };
+        if (demoUser.active === false) return { error: 'This account has been disabled.' };
+        const demoSchool = await db.schools.get(demoId);
+        const newSession = { token: null, user: publicUser(demoUser), school: demoSchool || null, username: clean, demo: true };
+        await setSession(newSession);
+        await setMeta('active_user_id', demoUser.id);
+        setSessionState(newSession);
+        setUser(demoUser);
+        setSchool(newSession.school || null);
+        return { ok: true, demo: true };
+      }
+    }
 
     if (online) {
       try {
@@ -270,12 +291,37 @@ export function useAppState() {
     }
   }, [user?.id]);
 
+  /** Load the built-in demo school (sample data kept on this device only) and sign in as its admin. */
+  const enterDemo = useCallback(async () => {
+    const { createDemoSchool } = await import('../db/demo.js');
+    const { school: demoSchool, user: demoUser } = await createDemoSchool();
+    const newSession = { token: null, user: publicUser(demoUser), school: demoSchool, username: demoUser.username, demo: true };
+    await setSession(newSession);
+    await setMeta('active_user_id', demoUser.id);
+    setSessionState(newSession);
+    setUser(demoUser);
+    setSchool(demoSchool);
+    return { ok: true };
+  }, []);
+
+  /** Delete the demo school from this device and sign out (real school data is untouched). */
+  const removeDemo = useCallback(async () => {
+    const { removeDemoSchool } = await import('../db/demo.js');
+    await removeDemoSchool();
+    await clearSession();
+    setSessionState(null);
+    setUser(null);
+    setSchool(null);
+  }, []);
+
   const logout = useCallback(async () => {
     const s = await getSession();
     if (s?.token && online) {
       try { await api('/auth/logout', { method: 'POST', token: s.token }); } catch { /* offline logout is fine */ }
     }
     if (user?.id) await setMeta(`token:${user.id}`, null);
+    // Leaving the demo must not leave its trial subscription cached for a real school login.
+    if (s?.demo) await setMeta('subscription', null);
     await clearSession();
     setSessionState(null);
     setUser(null);
@@ -294,8 +340,9 @@ export function useAppState() {
   return {
     session, user, school, role, isAdminLike, isTeacher, can, deviceId,
     online, subscription, canWrite: subscription.canWrite,
-    login, logout, relogin, refreshSessionFromServer,
+    login, logout, relogin, refreshSessionFromServer, enterDemo, removeDemo,
     syncState, pending, sync: () => syncNow(),
+    isDemo: Boolean(session?.demo),
     ready: session !== undefined,
   };
 }

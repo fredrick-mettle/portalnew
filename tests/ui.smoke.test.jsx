@@ -102,7 +102,7 @@ describe('pages render without crashing', () => {
     // AppProvider so the whole app shell is exercised.
     // Render the real App component inside a router — App assumes a Router above it.
     const { MemoryRouter: MR } = await import('react-router-dom');
-    const paths = ['/', '/students', '/results', '/reports', '/attendance', '/fees', '/messages', '/timetable', '/analytics', '/sync', '/settings', '/more', '/setup'];
+    const paths = ['/', '/students', '/results', '/reports', '/attendance', '/fees', '/messages', '/timetable', '/analytics', '/sync', '/settings', '/guide', '/more', '/setup'];
     for (const p of paths) {
       cleanup();
       consoleErrors.length = 0;

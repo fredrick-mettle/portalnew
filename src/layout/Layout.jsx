@@ -4,7 +4,7 @@ import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-do
 import {
   LayoutDashboard, GraduationCap, ClipboardList, FileText, CalendarCheck, Wallet, MessageSquareText,
   CalendarClock, ChartNoAxesColumn, RefreshCw, Settings, ShieldCheck, Menu, X, LogOut, Moon, Sun,
-  WifiOff, Wifi, CloudUpload, CloudCheck, BookOpen, Lock, ChevronRight, Languages, School, Users,
+  WifiOff, Wifi, CloudUpload, CloudCheck, BookOpen, Lock, ChevronRight, Languages, School, Users, Compass, Sparkles,
 } from 'lucide-react';
 import { useApp } from '../ui/context.js';
 import { useT, setPrefs, isDark } from '../ui/usePrefs.js';
@@ -24,6 +24,7 @@ function navFor(role, can) {
     { to: '/analytics', labelKey: 'nav.analytics', icon: ChartNoAxesColumn, show: ['school_admin', 'headteacher', 'accountant'].includes(role) },
     { to: '/sync', labelKey: 'nav.sync', icon: RefreshCw, show: role !== 'super_admin' },
     { to: '/settings', labelKey: 'nav.settings', icon: Settings, show: role !== 'super_admin' },
+    { to: '/guide', labelKey: 'nav.guide', icon: Compass, show: role !== 'super_admin' },
   ];
   return items.filter((i) => i.show);
 }
@@ -40,9 +41,16 @@ function Logo({ compact = false }) {
 }
 
 function SyncBadge() {
-  const { online, syncState, pending } = useApp();
+  const { online, syncState, pending, isDemo } = useApp();
   const { t } = useT();
   const [open, setOpen] = useState(false);
+  if (isDemo) {
+    return (
+      <Link to="/sync" className="flex items-center gap-2 rounded-full border border-gold-300 bg-gold-50 px-3 py-1.5 text-xs font-semibold text-gold-900 hover:bg-gold-100 dark:border-gold-500/40 dark:bg-gold-500/10 dark:text-gold-200" title="Demo school — this sample data stays on this device">
+        <Sparkles className="size-3.5" /><span className="hidden sm:inline">Demo · local only</span>
+      </Link>
+    );
+  }
   let icon = <CloudCheck className="size-4" />;
   let label = t('sync.synced');
   let tone = 'text-brand-700 dark:text-brand-300';
@@ -59,7 +67,7 @@ function SyncBadge() {
 }
 
 export default function Layout() {
-  const { user, school, role, online, logout, canWrite, subscription, isAdminLike } = useApp();
+  const { user, school, role, online, logout, canWrite, subscription, isAdminLike, isDemo } = useApp();
   const { t, prefs } = useT();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
@@ -186,6 +194,14 @@ export default function Layout() {
           </div>
         </header>
 
+        {isDemo ? (
+          <div className="mx-auto max-w-6xl px-4 pt-4 sm:px-6">
+            <Banner tone="info" icon={Sparkles} title="You are exploring the demo school"
+              action={<Link to="/sync" className="btn-secondary btn-sm">Leave demo</Link>}>
+              This is sample data saved only on this device — it never syncs to the server. Sign out to go back to your own school.
+            </Banner>
+          </div>
+        ) : null}
         {showReadOnly ? (
           <div className="mx-auto max-w-6xl px-4 pt-4 sm:px-6">
             <Banner tone="warning" icon={Lock} title={t('sync.readonly')} action={<Link to="/sync" className="btn-gold btn-sm">Pay / Sync</Link>}>

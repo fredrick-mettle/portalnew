@@ -1,6 +1,6 @@
 // Sign-in and school registration. Works offline with a previously used account.
 import { useState } from 'react';
-import { BookOpen, Eye, EyeOff, LogIn, School, WifiOff, UserPlus, Languages } from 'lucide-react';
+import { BookOpen, Eye, EyeOff, LogIn, School, WifiOff, UserPlus, Languages, Sparkles } from 'lucide-react';
 import { useApp } from '../ui/context.js';
 import { useT, setPrefs } from '../ui/usePrefs.js';
 import { LANGUAGES } from '../i18n/translations.js';
@@ -12,7 +12,8 @@ import { setSession } from '../sync/engine.js';
 import { publicUser, hashPassword } from '../../shared/password.js';
 
 export default function LoginPage() {
-  const { login, online } = useApp();
+  const { login, online, enterDemo } = useApp();
+  const [demoBusy, setDemoBusy] = useState(false);
   const { t, prefs } = useT();
   const [mode, setMode] = useState('signin'); // 'signin' | 'register'
   const [busy, setBusy] = useState(false);
@@ -157,6 +158,16 @@ export default function LoginPage() {
               <p className="text-center text-xs text-zinc-500 dark:text-zinc-400">14-day free trial, then GH₵100 per month by MoMo. Works offline too — {online ? 'you are online now.' : 'you are offline; the school will be created on this device.'}</p>
             </form>
           )}
+
+          <div className="mt-5 border-t border-cream-300/80 pt-4 dark:border-zinc-800">
+            <button type="button" className="btn-secondary w-full" disabled={demoBusy}
+              onClick={async () => { setDemoBusy(true); setError(''); try { await enterDemo(); } finally { setDemoBusy(false); } }}>
+              {demoBusy ? <Spinner /> : <Sparkles className="size-4" />}Try a demo school
+            </button>
+            <p className="mt-2 text-center text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+              Loads a sample school with students, scores, fees and report cards. It stays on this device only and never syncs.
+            </p>
+          </div>
         </div>
       </div>
     </div>
