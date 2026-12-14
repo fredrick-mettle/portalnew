@@ -147,3 +147,16 @@ export async function saveSetting(schoolId, key, value) {
   await enqueue('settings', id, 'put');
   return record;
 }
+
+/**
+ * Factory-reset this device: erase every local record, the outbox, the conflict log and all
+ * cached logins/meta. The server and other devices are NOT touched — afterwards the device
+ * gets a fresh device id and signs in again to pull the school's data back down. Used when a
+ * device holds old data that should never be pushed to the database.
+ */
+export async function resetLocalDevice() {
+  await db.transaction('rw', db.tables, async () => {
+    for (const table of db.tables) await table.clear();
+  });
+  cachedDeviceId = null;
+}
