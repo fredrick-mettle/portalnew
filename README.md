@@ -1,1 +1,109 @@
-# portalnew
+# SchoolPortal — offline-first school management for private basic schools in Ghana
+
+Results and report cards that work fully offline on phones and PCs, then sync when there is internet.
+Built for private basic schools (KG 1 – JHS 3): students, results, report cards, attendance, fees,
+parent messages, timetable, analytics, sync/backup and a Super Admin subscription panel.
+
+**Stack:** React + Vite + Tailwind (PWA) · Dexie (IndexedDB) for local data · Node.js + Express + SQLite (`node:sqlite`) for sync.
+**Rules:** local-first (every change is saved on the device first, queued in an outbox, synced later); all IDs are device-generated UUIDs; every synced record has `created_at, updated_at, deleted_at, device_id, school_id`; deletions are soft.
+
+## Requirements
+
+- Node.js **22.5+** (uses the built-in `node:sqlite`)
+- npm 10+
+
+## Run it
+
+```bash
+npm install
+npm run dev          # API on :3001 + web on http://localhost:5173 (one command)
+```
+
+Or separately:
+
+```bash
+npm run server       # Express API + serves the built PWA from dist/ when present (port 3001)
+npm run web          # Vite dev server on 0.0.0.0:5173, proxies /api -> 127.0.0.1:3001
+```
+
+Environment variables (see `.env.example`):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `3001` | API port |
+| `DB_FILE` | `server/data/schoolportal.db` | SQLite database file |
+| `SUPERADMIN_PASSWORD` | random (printed once at first start) | Password for the `superadmin` account created on first run |
+| `DATABASE_URL` | unset | Postgres connection string. When set the API uses Postgres (Supabase) instead of the SQLite file — this is how the Vercel function stores data. Use Supabase's shared pooler, transaction mode (`aws-<N>-<region>.pooler.supabase.com:6543`, user `postgres.<ref>`); copy the exact host from the Supabase Connect dialog — `<N>` is the project's cluster and cannot be guessed (a wrong `N` gives `tenant/user ... not found`). |
+
+First start creates the database and the Super Admin account. Sign in as `superadmin` at the login screen (or register a new school from there — the first user of a school is its **School Admin**).
+
+For a production-style run: `npm run build && npm run start` (the API serves `dist/` with the PWA service worker).
+
+## Test
+
+```bash
+npm test             # vitest: 10 files, 194 tests (grading, fees, attendance, timetable, subscription, sync merge/scope, backup crypto, CSV/messages/analytics, results ops, API end-to-end on a temp SQLite DB)
+```
+
+## How it works
+
+- **Local-first.** Pages call `src/db/ops.js` / `src/db/school.js`, which write to IndexedDB through `src/db/repo.js` and add an outbox entry. `src/sync/engine.js` pushes the outbox and pulls changes when online; conflicts use last-write-wins and are logged in the Conflict log (Sync & Backup page).
+- **Grading engine** — `src/lib/calc/grading.js` (pure functions): weighted totals (default 50% class + 50% exam, editable), editable grade scale/remarks, competition ranking for class and subject positions (ties share a position, next is skipped), end-of-year averaging and promotion.
+- **Report cards** — `src/pages/Reports.jsx` (template editor, print one / whole class via the browser's "Save as PDF", printable broadsheet, end-of-year report) and `src/pages/ReportCard.jsx` (the printable card).
+- **Term lock** — locking a term in Results blocks score and comment saves in the data layer (`assertTermOpen`), not just in the UI.
+- **Subscription** — monthly MoMo subscription recorded by the Super Admin; checked when online; 14 days of offline grace, then read-only. Data is never deleted.
+- **Languages & theme** — English, Twi, Ga, Ewe; light/dark/system (Settings → Language & appearance).
+
+## Roles
+
+Super Admin (platform panel only) · School Admin · Headteacher · Class Teacher (own class) · Subject Teacher (assigned subjects) · Accountant (fees, messages, analytics).
+
+## Project layout
+
+```
+shared/        constants, password hashing, subscription date helpers
+src/lib/calc/  pure calculations: grading, fees, attendance, timetable, analytics, csv, messages, subscription
+src/db/        Dexie schema, repo helpers, domain operations (ops.js), live queries, school setup helpers
+src/sync/      sync engine, merge (LWW), scope/permissions, encrypted backup crypto, API client
+src/pages/     LoginPage, SetupWizard, Dashboard, Students, Results, Reports, ReportCard, Attendance, Fees,
+               Messages, Timetable, Analytics, SyncPage, Settings, SuperAdmin
+src/ui/        app context, UI kit, preferences (theme/language)
+server/        Express API: app.js (routes), auth.js, scope.js, routes/; storage storeSqlite.js (local) / storePg.js (Postgres)
+api/           Vercel serverless function: re-exports the same Express app for /api/*
+tests/         vitest suites for the calculations, sync merge/scope, backup, results operations and the API flows
+```
+
+## Deploy on Vercel (app + API)
+
+- Live at **https://portalnew-sigma.vercel.app** (Vercel project `portalnew`, linked to this repo; production branch `main`).
+- `vercel.json` sets the Vite preset (build `npm run build`, output `dist`), rewrites every `/api/*` request to the
+  single serverless function `api/index.js`, and adds the SPA fallback (deep links like `/results` work on refresh)
+  plus no-cache headers for the service worker and manifest.
+- The function runs the same Express API as `npm run server`, but stores data in **Supabase Postgres**:
+  - Vercel project env var `DATABASE_URL` = Supabase shared pooler, transaction mode:
+    `postgresql://postgres.<project-ref>:<db-password>@aws-<N>-<region>.pooler.supabase.com:6543/postgres`
+    (find the host in Supabase → Connect → Transaction pooler; for the live project it is `aws-1-eu-west-1.pooler.supabase.com`)
+  - Check a deployment: open `https://<your-app>/api/health` in a browser — it shows the storage backend and a
+    "Run the write test" link (`?deep=1`) that writes, reads back and deletes a throwaway record.
+  - Vercel project env var `SUPERADMIN_PASSWORD` = password for the built-in `superadmin` account
+    (created on the first API request; change it after first sign-in).
+  - The tables (`records`, `sessions`, `subscriptions`, `subscription_payments`, `server_meta`) are created
+    automatically on the first request and are locked down with row level security (only the API's
+    `postgres` connection can read them).
+- To redeploy: merge to `main` (auto-deploy is off for this project — trigger a deployment from the Vercel
+  dashboard/CLI) or run `vercel --prod`.
+- Sync is paged: pulls come back in pages (capped by rows and bytes) and pushes are split into batches, so a
+  school with large photo data stays under the 4.5 MB serverless request/response limit.
+- A school registered while the app was offline is adopted onto the server automatically the first time it
+  comes online (`POST /api/auth/adopt-school`), keeping its local ids, then syncs normally.
+
+You can still host everything on one machine with `npm run build && npm start` (Express + SQLite file) —
+the same API code runs in both places.
+
+## Notes / limits
+
+- Excel import accepts CSV files and pasted spreadsheet rows (not `.xlsx`).
+- Parent messages open WhatsApp (`wa.me`) or the phone's SMS app via links — no gateway is bundled.
+- Subscription payment is manual MoMo reconciliation in the Super Admin panel (no payment gateway).
+- Print/PDF uses the browser's print dialog ("Save as PDF").
+- Free-tier Supabase projects pause after a week without activity; open the app (or restore the project in the Supabase dashboard) to wake it.

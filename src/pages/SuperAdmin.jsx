@@ -1,0 +1,263 @@
+// Super Admin panel: schools, subscriptions, MoMo payments, password resets, platform stats.
+// Online-only: it talks to the server's /api/admin endpoints with the super admin's session token.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ShieldCheck, RefreshCw, School, Wallet, CheckCircle2, AlertTriangle, Search, KeyRound, Ban, Plus,
+  TrendingUp, Users, Wifi, CreditCard, X, Trash2,
+} from 'lucide-react';
+import { PageHeader, Card, CardHeader, Field, Input, Select, Chip, Spinner, Banner, EmptyState, Stat, Modal, toast, cx } from '../ui/kit.jsx';
+import { api } from '../sync/api.js';
+import { getSession } from '../sync/engine.js';
+import { formatMoney, parseMoneyToPesewas } from '../lib/calc/fees.js';
+import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, SUBSCRIPTION_FEE_PESEWAS } from '../../shared/constants.js';
+
+const DAY = 86400000;
+
+export default function SuperAdmin() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [query, setQuery] = useState('');
+  const [payFor, setPayFor] = useState(null);
+  const [resetInfo, setResetInfo] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    setError('');
+    try {
+      const token = (await getSession())?.token;
+      if (!token) throw new Error('Not signed in. Sign out and sign in again while online.');
+      const res = await api('/admin/schools', { token });
+      setData(res);
+    } catch (err) { setError(err.message || 'Could not load schools.'); }
+    finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const schools = data?.schools || [];
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return schools.filter((s) => {
+      if (filter === 'active' && !(s.subscription?.status === 'active' && s.subscription.paid_until > Date.now())) return false;
+      if (filter === 'trial' && !(s.subscription?.status === 'trial' && s.subscription.paid_until > Date.now())) return false;
+      if (filter === 'unpaid' && s.subscription?.paid_until > Date.now() && s.subscription?.status !== 'unpaid') return false;
+      if (filter === 'deleted' && !s.deleted_at) return false;
+      if (filter !== 'deleted' && s.deleted_at) return false;
+      if (q && !`${s.name} ${s.phone} ${s.email}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [schools, filter, query]);
+
+  const totals = useMemo(() => ({
+    schools: schools.filter((s) => !s.deleted_at).length,
+    active: schools.filter((s) => s.subscription?.status === 'active' && s.subscription.paid_until > Date.now()).length,
+    trialing: schools.filter((s) => s.subscription?.status === 'trial' && s.subscription.paid_until > Date.now()).length,
+    unpaid: schools.filter((s) => !s.deleted_at && !(s.subscription?.paid_until > Date.now())).length,
+    collected: (data?.payments || []).reduce((a, p) => a + Number(p.amount || 0), 0),
+  }), [schools, data?.payments]);
+
+  async function quickOp(school, path, body, success) {
+    setBusyId(school.id);
+    try {
+      const token = (await getSession())?.token;
+      await api(path, { method: 'POST', token, body });
+      toast(success);
+      await load(true);
+    } catch (err) { toast(err.message || 'Action failed', 'error'); }
+    finally { setBusyId(null); }
+  }
+
+  async function resetAdmin(school) {
+    if (!confirm(`Reset the school admin password for ${school.name}? A temporary password will be shown once.`)) return;
+    setBusyId(school.id);
+    try {
+      const token = (await getSession())?.token;
+      const res = await api(`/admin/schools/${school.id}/reset-admin`, { method: 'POST', token });
+      setResetInfo({ school, ...res });
+    } catch (err) { toast(err.message || 'Reset failed', 'error'); }
+    finally { setBusyId(null); }
+  }
+
+  async function removeSchool(school) {
+    if (!confirm(`Deactivate "${school.name}"? Its data stays on the server and can be restored later.`)) return;
+    setBusyId(school.id);
+    try {
+      const token = (await getSession())?.token;
+      await api(`/admin/schools/${school.id}`, { method: 'DELETE', token });
+      toast('School deactivated');
+      await load(true);
+    } catch (err) { toast(err.message || 'Could not deactivate', 'error'); }
+    finally { setBusyId(null); }
+  }
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Super Admin" icon={ShieldCheck} subtitle="Every school on SchoolPortal, their subscriptions, MoMo payments and support actions."
+        actions={<button type="button" className="btn-secondary" onClick={() => load()} disabled={loading}>{loading ? <Spinner /> : <RefreshCw className="size-4" />}Refresh</button>} />
+
+      {error ? <Banner tone="danger" title="Could not reach the server">{error} The Super Admin panel needs internet access.</Banner> : null}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <Stat label="Schools" value={totals.schools} icon={School} tone="green" />
+        <Stat label="Paying" value={totals.active} icon={CheckCircle2} tone="green" sub="active subscriptions" />
+        <Stat label="On trial" value={totals.trialing} icon={TrendingUp} tone="blue" sub="free trial running" />
+        <Stat label="Unpaid" value={totals.unpaid} icon={AlertTriangle} tone="red" sub="past trial or expiry" />
+        <Stat label="Collected" value={formatMoney(totals.collected, { compact: true })} icon={Wallet} tone="gold" sub="all recorded payments" />
+      </div>
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <Field label="Search schools" className="flex-1"><Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, phone or email" /></Field>
+        <div className="flex flex-wrap gap-1.5">
+          {[['all', 'All'], ['active', 'Active'], ['trial', 'Trial'], ['unpaid', 'Unpaid'], ['deleted', 'Deactivated']].map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setFilter(id)} className={cx('rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer', filter === id ? 'border-brand-500 bg-brand-50 text-brand-900 dark:border-brand-400 dark:bg-brand-500/10 dark:text-brand-200' : 'border-cream-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300')}>{label}</button>
+          ))}
+        </div>
+      </div>
+
+      {loading && !data ? <Card className="p-10 text-center"><Spinner className="mx-auto size-6" /></Card> : null}
+
+      {data && filtered.length === 0 ? <Card><EmptyState icon={School} title="No schools here" hint="Schools appear when a school admin registers a new school from the login screen." /></Card> : null}
+
+      <div className="space-y-3">
+        {filtered.map((s) => {
+          const sub = s.subscription || {};
+          const until = sub.paid_until || 0;
+          const active = until > Date.now() && (sub.status === 'active' || sub.status === 'trial');
+          const daysLeft = Math.ceil((until - Date.now()) / DAY);
+          return (
+            <Card key={s.id} className={cx('p-4 sm:p-5', s.deleted_at && 'opacity-60')}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">{s.name}</h3>
+                    {s.deleted_at ? <Chip tone="red">Deactivated</Chip> : sub.status === 'active' && active ? <Chip tone="green">Active · {daysLeft} day{daysLeft === 1 ? '' : 's'} left</Chip> : sub.status === 'trial' && active ? <Chip tone="blue">Trial · {daysLeft} day{daysLeft === 1 ? '' : 's'} left</Chip> : <Chip tone="red">{until ? `Unpaid since ${new Date(until).toLocaleDateString('en-GB')}` : 'No subscription'}</Chip>}
+                    {s.last_sync ? <Chip tone={Date.now() - Date.parse(s.last_sync) < DAY ? 'green' : 'zinc'} icon={Wifi}>Synced {relative(s.last_sync)}</Chip> : <Chip tone="zinc">Never synced</Chip>}
+                  </div>
+                  <p className="mt-1 text-sm text-zinc-500">{s.phone || 'No phone'}{s.email ? ` · ${s.email}` : ''} · {s.users} staff · {s.students} students · joined {new Date(s.created_at).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}</p>
+                  {until ? <p className="mt-0.5 text-xs text-zinc-400">Paid through {new Date(until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</p> : null}
+                </div>
+                {!s.deleted_at ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    <button type="button" className="btn-primary btn-sm" onClick={() => setPayFor(s)} disabled={busyId === s.id}><CreditCard className="size-3.5" />Record payment</button>
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => quickOp(s, `/admin/schools/${s.id}/status`, { status: 'active', trial_days: 14 }, `14-day trial/extension given to ${s.name}`)} disabled={busyId === s.id}><Plus className="size-3.5" />Give 14 days</button>
+                    <button type="button" className="btn-ghost btn-sm" onClick={() => quickOp(s, `/admin/schools/${s.id}/status`, { status: 'unpaid' }, `${s.name} marked unpaid`)} disabled={busyId === s.id}><Ban className="size-3.5" />Mark unpaid</button>
+                    <button type="button" className="btn-ghost btn-sm" onClick={() => resetAdmin(s)} disabled={busyId === s.id}><KeyRound className="size-3.5" />Reset admin password</button>
+                    <button type="button" className="btn-ghost btn-sm text-red-600" onClick={() => removeSchool(s)} disabled={busyId === s.id}><Trash2 className="size-3.5" />Deactivate</button>
+                  </div>
+                ) : null}
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+
+      {data?.payments?.length ? (
+        <Card className="overflow-hidden">
+          <CardHeader title="Recent MoMo payments" subtitle={`${data.payments.length} recorded · fee is ${formatMoney(data.fee || SUBSCRIPTION_FEE_PESEWAS)} per month`} />
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead className="bg-cream-100 dark:bg-zinc-800/70">
+                <tr>
+                  <th className="table-head px-4 py-2.5">Date</th>
+                  <th className="table-head px-4 py-2.5">School</th>
+                  <th className="table-head px-4 py-2.5">Method</th>
+                  <th className="table-head px-4 py-2.5">Reference</th>
+                  <th className="table-head px-4 py-2.5 text-right">Months</th>
+                  <th className="table-head px-4 py-2.5 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-cream-300/70 dark:divide-zinc-800">
+                {data.payments.map((p) => {
+                  const school = schools.find((s) => s.id === p.school_id);
+                  return (
+                    <tr key={p.id}>
+                      <td className="px-4 py-2 whitespace-nowrap text-zinc-600 dark:text-zinc-300">{new Date(p.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</td>
+                      <td className="px-4 py-2 font-medium text-zinc-800 dark:text-zinc-100">{school?.name || p.school_id.slice(0, 8)}</td>
+                      <td className="px-4 py-2 text-zinc-600 dark:text-zinc-300">{PAYMENT_METHOD_LABELS[p.method] || p.method}</td>
+                      <td className="px-4 py-2 font-mono text-xs text-zinc-500">{p.reference || '—'}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">{p.months}</td>
+                      <td className="px-4 py-2 text-right font-semibold tabular-nums">{formatMoney(p.amount)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : null}
+
+      {payFor ? <PaymentModal school={payFor} onClose={() => setPayFor(null)} onDone={() => { setPayFor(null); load(true); }} /> : null}
+
+      {resetInfo ? (
+        <Modal open onClose={() => setResetInfo(null)} title="Temporary password" subtitle={resetInfo.school.name} size="sm"
+          footer={<button type="button" className="btn-primary" onClick={() => setResetInfo(null)}>Done</button>}>
+          <p className="text-sm text-zinc-600 dark:text-zinc-300">Give these to the school admin. They should change the password from Settings → My account after signing in.</p>
+          <div className="mt-3 space-y-2 rounded-xl bg-cream-100 p-4 text-sm dark:bg-zinc-800">
+            <p><span className="text-zinc-500">Username:</span> <strong className="font-mono">{resetInfo.username}</strong></p>
+            <p><span className="text-zinc-500">Temporary password:</span> <strong className="font-mono text-lg">{resetInfo.temp_password}</strong></p>
+          </div>
+        </Modal>
+      ) : null}
+    </div>
+  );
+}
+
+function PaymentModal({ school, onClose, onDone }) {
+  const [form, setForm] = useState({ amount: String((SUBSCRIPTION_FEE_PESEWAS / 100).toFixed(2)), months: '1', method: 'momo_mtn', reference: '' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const amountPesewas = parseMoneyToPesewas(form.amount);
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    if (!amountPesewas || amountPesewas <= 0) { setError('Enter the amount received in GH₵.'); return; }
+    setBusy(true);
+    try {
+      const token = (await getSession())?.token;
+      await api(`/admin/schools/${school.id}/payment`, { method: 'POST', token, body: { amount: amountPesewas, months: Number(form.months) || 1, method: form.method, reference: form.reference.trim() } });
+      toast(`Payment recorded · ${school.name} extended`);
+      onDone();
+    } catch (err) { setError(err.message || 'Could not record payment.'); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Record MoMo payment" subtitle={`${school.name} · current status: ${school.subscription?.status || 'none'}`}
+      footer={<><button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button><button type="submit" form="pay-form" className="btn-primary" disabled={busy}>{busy ? <Spinner /> : <CheckCircle2 className="size-4" />}Record payment</button></>}>
+      <form id="pay-form" onSubmit={submit} className="space-y-3">
+        {error ? <Banner tone="danger">{error}</Banner> : null}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Amount received (GH₵)" required hint={`Suggested: ${formatMoney(SUBSCRIPTION_FEE_PESEWAS * (Number(form.months) || 1))} for ${form.months} month(s)`}>
+            <Input inputMode="decimal" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} required />
+          </Field>
+          <Field label="Months covered" required>
+            <Select value={form.months} onChange={(e) => setForm((f) => ({ ...f, months: e.target.value, amount: (SUBSCRIPTION_FEE_PESEWAS * Number(e.target.value) / 100).toFixed(2) }))}>
+              {[1, 2, 3, 6, 12].map((m) => <option key={m} value={m}>{m} month{m === 1 ? '' : 's'}</option>)}
+            </Select>
+          </Field>
+          <Field label="Payment method" required>
+            <Select value={form.method} onChange={(e) => setForm((f) => ({ ...f, method: e.target.value }))}>
+              {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{PAYMENT_METHOD_LABELS[m] || m}</option>)}
+            </Select>
+          </Field>
+          <Field label="MoMo transaction ID / reference" hint="Optional, from the parent's SMS">
+            <Input value={form.reference} onChange={(e) => setForm((f) => ({ ...f, reference: e.target.value }))} placeholder="e.g. MP240614.1234.A56789" />
+          </Field>
+        </div>
+        <p className="text-xs text-zinc-500">Recording this payment extends the school&apos;s paid period from {school.subscription?.paid_until > Date.now() ? new Date(school.subscription.paid_until).toLocaleDateString('en-GB') : 'today'} and unlocks editing on their devices the next time they sync.</p>
+      </form>
+    </Modal>
+  );
+}
+
+function relative(iso) {
+  const ms = Date.now() - Date.parse(iso);
+  if (!Number.isFinite(ms)) return 'recently';
+  if (ms < 3600000) return `${Math.max(1, Math.round(ms / 60000))}m ago`;
+  if (ms < DAY) return `${Math.round(ms / 3600000)}h ago`;
+  return `${Math.round(ms / DAY)}d ago`;
+}
