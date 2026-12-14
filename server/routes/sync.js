@@ -4,9 +4,10 @@
 // stay under serverless request/response size limits: the response repeats the
 // cursor to send again, and also returns the latest cursor as `head`.
 import { Router } from 'express';
-import { currentSeq, getRecord, putRecord, recordsAfter, tx } from '../db.js';
+import { currentSeq, getRecord, getRecords, putRecord, putRecords, recordsAfter, tx } from '../db.js';
 import { buildScope, canPushRecord, canSeeRecord, redactForUser } from '../scope.js';
 import { canSync, tablesForUser } from '../../src/sync/scope.js';
+import { sameContent } from '../../src/sync/merge.js';
 import { requireAuth, wrap } from '../middleware.js';
 import { refreshSubscription } from '../auth.js';
 
@@ -22,6 +23,34 @@ function isRecordShape(r) {
     && typeof r.updated_at === 'string' && !Number.isNaN(Date.parse(r.updated_at))
     && typeof r.created_at === 'string'
     && (r.deleted_at === null || r.deleted_at === undefined || typeof r.deleted_at === 'string');
+}
+
+/** Settings record id for a device's last-sync marker (kept within the 100-char id limit). */
+function syncMarkerId(schoolId, deviceId) {
+  const raw = `${schoolId}:_last_sync:${deviceId}`;
+  if (raw.length <= 100) return raw;
+  let h = 5381;
+  for (let i = 0; i < deviceId.length; i++) h = ((h * 33) ^ deviceId.charCodeAt(i)) >>> 0;
+  return `${schoolId}:_last_sync:${h.toString(16)}`;
+}
+
+/**
+ * Remember when this device last synced (Super Admin panel reads these markers:
+ * "Synced 5m ago", active devices, schools synced in the last 24h).
+ */
+async function touchLastSync(schoolId, deviceId) {
+  const id = syncMarkerId(schoolId, deviceId);
+  const prev = await getRecord('settings', id);
+  const lastMs = prev?.value?.at ? Date.parse(prev.value.at) : NaN;
+  // Devices sync every 45 s; one marker write per minute is plenty for the Super Admin panel.
+  if (Number.isFinite(lastMs) && Date.now() - lastMs < 60_000) return;
+  const ts = new Date().toISOString();
+  await putRecord('settings', {
+    id, school_id: schoolId, key: '_last_sync',
+    value: { at: ts, device_id: deviceId },
+    created_at: prev?.created_at || ts, updated_at: ts, deleted_at: null,
+    device_id: deviceId,
+  });
 }
 
 export async function handleSync(user, body) {
@@ -43,14 +72,30 @@ export async function handleSync(user, body) {
         continue;
       }
       const list = Array.isArray(records) ? records.slice(0, MAX_BATCH) : [];
+      // Validate and normalise the whole batch first, so the server copies can be read in one query.
+      const valid = [];
       for (const incoming of list) {
         if (!isRecordShape(incoming)) { rejected.push({ table: tbl, id: incoming?.id ?? null, reason: 'bad_record' }); continue; }
         const record = { ...incoming, updated_at: new Date(incoming.updated_at).toISOString(), created_at: new Date(incoming.created_at).toISOString() };
         if (record.deleted_at) record.deleted_at = new Date(record.deleted_at).toISOString();
         if (user.role !== 'super_admin') record.school_id = record.school_id ?? user.school_id;
         if (!canPushRecord(user, scope, tbl, record)) { rejected.push({ table: tbl, id: record.id, reason: 'not_allowed' }); continue; }
+        // Sync activity markers are written by the server only (see touchLastSync).
+        if (tbl === 'settings' && record.key === '_last_sync') continue;
+        valid.push(record);
+      }
+      if (valid.length === 0) continue;
 
-        const existing = await getRecord(tbl, record.id);
+      // One query reads every existing server copy, then one batched upsert stores the winners.
+      // (A record per record round trip was too slow: a big outbox exceeded the client timeout,
+      // so the same batch was retried again and again.)
+      const existingList = await getRecords(tbl, valid.map((r) => r.id));
+      const existingById = new Map((existingList || []).filter(Boolean).map((r) => [r.id, r]));
+
+      // Dedupe by id (last one wins) so one upsert statement never touches a row twice.
+      const winners = new Map();
+      for (const record of valid) {
+        const existing = existingById.get(record.id);
         if (existing) {
           const existingMs = Date.parse(existing.updated_at);
           const incomingMs = Date.parse(record.updated_at);
@@ -60,12 +105,21 @@ export async function handleSync(user, body) {
             rejected.push({ table: tbl, id: record.id, reason: 'older', winner: existing });
             continue;
           }
+          // The same version is already stored (a retry after a dropped response, say):
+          // nothing to do — skipping keeps the sequence counter from climbing.
+          if (existingMs === incomingMs && sameContent(existing, record)) continue;
         }
-        const seq = await putRecord(tbl, record);
-        applied.push({ table: tbl, id: record.id, seq });
+        winners.set(record.id, record);
       }
+      if (winners.size === 0) continue;
+      const written = await putRecords(tbl, [...winners.values()]);
+      for (const w of written) applied.push({ table: tbl, id: w.id, seq: w.seq });
     }
   });
+
+  if (user.school_id && deviceId) {
+    try { await touchLastSync(user.school_id, deviceId); } catch { /* activity stats must never break a sync */ }
+  }
 
   // Pull everything changed since the client's last cursor (cursor 0 = first sync: pull all),
   // one page at a time. A page is capped by rows and by bytes (records carry photos), so the
@@ -90,6 +144,7 @@ export async function handleSync(user, body) {
     if (!allowedTables.has(row.tbl)) continue;
     if (!record || !record.id) continue;
     if (deviceId && record.device_id === deviceId) continue; // don't echo the client's own writes
+    if (row.tbl === 'settings' && record.key === '_last_sync') continue; // server-side activity marker, nothing for devices to store
     if (seenIds.has(`${row.tbl}:${record.id}`)) continue;
     if (!canSeeRecord(user, scope, row.tbl, record)) continue;
     if (!tables[row.tbl]) tables[row.tbl] = [];

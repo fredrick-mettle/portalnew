@@ -212,6 +212,26 @@ describe('Device A — school admin sets up the school', () => {
     expect(res.pushed).toBeGreaterThan(20);
     expect(await db.outbox.count()).toBe(0);
   });
+
+  it('re-pushing the same outbox records (a retry after a dropped response) does not inflate the sequence', async () => {
+    const { getStore } = await import('../server/db.js');
+    const store = await getStore();
+    const before = await store.currentSeq();
+    // Simulate the client retrying a push it never saw acknowledged: queue every record again.
+    for (const table of ['students', 'classes', 'terms', 'scoreEntries', 'payments']) {
+      for (const row of await db.table(table).toArray()) {
+        await db.outbox.add({ table, record_id: row.id, op: 'put', created_at: row.updated_at });
+      }
+    }
+    expect(await db.outbox.count()).toBeGreaterThan(0);
+    const res = await engine.syncNow({ force: true });
+    expect(res.ok).toBe(true);
+    expect(res.pushed).toBeGreaterThan(0);
+    expect(await db.outbox.count()).toBe(0);
+    // Nothing changed on the server, so no sequence numbers were used and nothing was rejected.
+    expect(await store.currentSeq()).toBe(before);
+    expect(res.rejected).toBe(0);
+  });
 });
 
 describe('Device B — class teacher signs in on a fresh phone', () => {
