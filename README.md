@@ -44,7 +44,7 @@ For a production-style run: `npm run build && npm run start` (the API serves `di
 ## Test
 
 ```bash
-npm test             # vitest: 12 files, 209+ tests (grading, fees, attendance, timetable, subscription, sync merge/scope, backup crypto, CSV/messages/analytics, results ops, API end-to-end, a full two-device teacher journey, and a jsdom render of every page)
+npm test             # vitest: 13 files, 213 tests — calc units, API end-to-end, a two-device teacher journey, jsdom page renders, and the offline registration flow
 ```
 
 ## How it works
