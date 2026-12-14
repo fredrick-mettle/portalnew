@@ -68,7 +68,32 @@ beforeAll(async () => {
 
 afterAll(() => {
   cleanup();
-  console.error = console.error; // no-op, restore below not needed for test isolation
+});
+
+describe('expired login on a device', () => {
+  it('shows the "sign in again" prompt on Sync & Backup when the stored token is gone', async () => {
+    const repo = await import('../src/db/repo.js');
+    const { MemoryRouter: MR } = await import('react-router-dom');
+    const before = await repo.getMeta('session', null);
+    await repo.setMeta('session', { ...before, token: null, expired: true, username: 'grace' });
+    cleanup();
+    let r;
+    try {
+      r = render(<MR initialEntries={['/sync']}><App /></MR>);
+      await waitFor(() => {
+        const text = document.body.textContent || '';
+        if (!text.includes('Sign in again to resume syncing')) throw new Error('prompt not shown yet');
+      }, { timeout: 8000 });
+      const text = document.body.textContent;
+      expect(text).toMatch(/login expired/i);
+      expect(text).toMatch(/nothing is lost/i);
+      // The badge tells the user sync needs attention instead of claiming "Synced".
+      expect(text).toMatch(/Sync needs attention/);
+    } finally {
+      r?.unmount();
+      await repo.setMeta('session', before);
+    }
+  }, 20000);
 });
 
 describe('pages render without crashing', () => {

@@ -282,6 +282,20 @@ describe('subscription and super admin', () => {
     const r = await call('GET', '/api/subscription/mine', { token: adminToken });
     expect(r.status).toBe(200);
     expect(r.data.subscription.status).toBe('trial');
+    expect(r.data.pay_to).toEqual({ momo_number: '', momo_name: '', fee: 10000 });
+  });
+
+  it('/api/subscription/mine includes the configured MoMo payment number', async () => {
+    process.env.MOMO_NUMBER = '0244 000 111';
+    process.env.MOMO_NAME = 'SchoolPortal Ltd';
+    try {
+      const r = await call('GET', '/api/subscription/mine', { token: adminToken });
+      expect(r.data.pay_to.momo_number).toBe('0244 000 111');
+      expect(r.data.pay_to.momo_name).toBe('SchoolPortal Ltd');
+    } finally {
+      delete process.env.MOMO_NUMBER;
+      delete process.env.MOMO_NAME;
+    }
   });
 
   it('non super admins cannot use the admin API', async () => {

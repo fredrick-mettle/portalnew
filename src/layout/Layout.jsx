@@ -48,6 +48,7 @@ function SyncBadge() {
   let tone = 'text-brand-700 dark:text-brand-300';
   if (!online) { icon = <WifiOff className="size-4" />; label = t('sync.offline'); tone = 'text-zinc-500'; }
   else if (syncState.syncing) { icon = <Spinner className="size-4" />; label = t('sync.syncing'); tone = 'text-gold-700 dark:text-gold-300'; }
+  else if (syncState.needsSignIn || syncState.failed) { icon = <CloudUpload className="size-4" />; label = 'Sync needs attention'; tone = 'text-red-600 dark:text-red-400'; }
   else if (pending > 0) { icon = <CloudUpload className="size-4" />; label = `${pending} ${t('sync.pending')}`; tone = 'text-gold-700 dark:text-gold-300'; }
   return (
     <Link to="/sync" className={cx('flex items-center gap-2 rounded-full border border-cream-300 bg-white px-3 py-1.5 text-xs font-semibold shadow-xs hover:bg-cream-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800', tone)} title={label}>

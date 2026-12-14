@@ -49,7 +49,7 @@ export function useAppState() {
   const [session, setSessionState] = useState(undefined); // undefined = loading, null = signed out
   const [user, setUser] = useState(null);
   const [school, setSchool] = useState(null);
-  const [syncState, setSyncState] = useState({ syncing: false, lastResult: null, lastSyncAt: null });
+  const [syncState, setSyncState] = useState({ syncing: false, lastResult: null, lastSyncAt: null, failed: 0, needsSignIn: false, pendingFor: false });
   const [pending, setPending] = useState(0);
 
   // Load stored session on start.
@@ -130,18 +130,31 @@ export function useAppState() {
     let cancelled = false;
     const run = async () => {
       if (cancelled) return;
-      setSyncState((s) => ({ ...s, syncing: true }));
+      // A session whose token expired (after 30 days) or that signed in offline without a stored
+      // token needs an online sign-in to resume syncing. Skip quietly and flag it for the badge.
+      const current = await getSession();
+      if (current && !current.token && !current.offlineCreated) {
+        const pendingFor = (await db.outbox.count()) > 0;
+        setSyncState((s) => ({ ...s, syncing: false, needsSignIn: true, pendingFor }));
+        return;
+      }
+      setSyncState((s) => ({ ...s, syncing: true, needsSignIn: false }));
       await adoptOfflineSchool();
       const result = await syncNow();
       if (cancelled) return;
-      setSyncState({ syncing: false, lastResult: result, lastSyncAt: new Date().toISOString() });
+      setSyncState((s) => ({ ...s, syncing: false, lastResult: result, lastSyncAt: result?.ok ? new Date().toISOString() : s.lastSyncAt, failed: result?.ok ? 0 : 1 }));
       if (result?.ok) refreshSessionFromServer().catch(() => {});
     };
     run();
     syncTimer.current = setInterval(run, 45000);
     const off = onSyncEvent((ev) => {
       if (ev.type === 'start') setSyncState((s) => ({ ...s, syncing: true }));
-      if (ev.type !== 'start') setSyncState((s) => ({ ...s, syncing: false, lastResult: ev.result, lastSyncAt: ev.result?.ok ? new Date().toISOString() : s.lastSyncAt }));
+      if (ev.type !== 'start') setSyncState((s) => ({
+        ...s, syncing: false, lastResult: ev.result,
+        lastSyncAt: ev.result?.ok ? new Date().toISOString() : s.lastSyncAt,
+        failed: ev.result?.ok ? 0 : ev.result?.skipped ? s.failed : (s.failed || 0) + 1,
+        needsSignIn: ev.result?.skipped ? true : s.needsSignIn,
+      }));
     });
     return () => { cancelled = true; clearInterval(syncTimer.current); off(); };
   }, [signedIn, online]);
@@ -194,7 +207,7 @@ export function useAppState() {
             last_checked_at: Date.now(), trial: res.subscription.status === 'trial',
           });
         }
-        const newSession = { token: res.token, expires_at: res.expires_at, user: publicUser(userRecord), school: res.school || null };
+        const newSession = { token: res.token, expires_at: res.expires_at, user: publicUser(userRecord), school: res.school || null, username: clean };
         await setSession(newSession);
         await setMeta('active_user_id', userRecord.id);
         await setMeta(`token:${userRecord.id}`, res.token); // lets this device sign in offline later and still sync
@@ -218,7 +231,7 @@ export function useAppState() {
     if (local.active === false) return { error: 'This account has been disabled.' };
     const localSchool = local.school_id ? await db.schools.get(local.school_id) : null;
     const savedToken = await getMeta(`token:${local.id}`, null);
-    const newSession = { token: savedToken || null, user: publicUser(local), school: localSchool || null };
+    const newSession = { token: savedToken || null, user: publicUser(local), school: localSchool || null, username: clean };
     await setSession(newSession);
     await setMeta('active_user_id', local.id);
     setSessionState(newSession);
@@ -226,6 +239,36 @@ export function useAppState() {
     setSchool(newSession.school || null);
     return { ok: true, offline: true };
   }, [online, schoolId]);
+
+  /**
+   * Resume syncing after the 30-day session expired: confirm the password against the local
+   * account, get a fresh token from the server and keep the session (and local data) intact.
+   */
+  const relogin = useCallback(async ({ password }) => {
+    const s = await getSession();
+    const local = user?.id ? await db.users.get(user.id) : null;
+    if (!s || !local) return { error: 'Sign out and sign in again.' };
+    const ok = await verifyPassword(password || '', local);
+    if (!ok) return { error: 'Incorrect password.' };
+    try {
+      const res = await api('/auth/login', { method: 'POST', body: { username: local.username, password } });
+      const next = { ...s, token: res.token, expires_at: res.expires_at, expired: false, user: publicUser(local), school: res.school || s.school };
+      await setSession(next);
+      await setMeta(`token:${local.id}`, res.token);
+      if (res.subscription) {
+        await setMeta('subscription', {
+          status: res.subscription.status, paid_until: res.subscription.paid_until,
+          last_checked_at: Date.now(), trial: res.subscription.status === 'trial',
+        });
+      }
+      setSessionState(next);
+      setSyncState((st) => ({ ...st, needsSignIn: false, failed: 0 }));
+      return { ok: true };
+    } catch (err) {
+      if (err.status === 401 || err.status === 400 || err.status === 403) return { error: err.message };
+      return { error: 'Cannot reach the server. Check your internet and try again.' };
+    }
+  }, [user?.id]);
 
   const logout = useCallback(async () => {
     const s = await getSession();
@@ -251,7 +294,7 @@ export function useAppState() {
   return {
     session, user, school, role, isAdminLike, isTeacher, can, deviceId,
     online, subscription, canWrite: subscription.canWrite,
-    login, logout, refreshSessionFromServer,
+    login, logout, relogin, refreshSessionFromServer,
     syncState, pending, sync: () => syncNow(),
     ready: session !== undefined,
   };
