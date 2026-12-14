@@ -77,7 +77,8 @@ The frontend is a static PWA (every record lives in the browser's IndexedDB), so
 `vercel.json` sets the Vite framework preset, the SPA rewrite (so deep links like `/results` work on refresh)
 and no-cache headers for the service worker and manifest.
 
-- Import the repository in Vercel (Framework: Vite, Build: `npm run build`, Output: `dist`), or run `vercel --prod`.
+- Live at **https://portalnew-sigma.vercel.app** (project `portalnew`, linked to this repo; production branch `main`).
+- To redeploy: merge to `main`, or import the repo in Vercel (Framework: Vite, Build: `npm run build`, Output: `dist`) / run `vercel --prod`.
 
 **About the sync server:** `server/` (Express + SQLite via `node:sqlite`) needs a host with a persistent disk
 (Render, Railway, Fly.io, a VPS, or a computer at the school). Vercel's serverless filesystem is ephemeral, so it
