@@ -12,9 +12,9 @@ import {
   ConfirmDialog, toast, cx, Stat,
 } from '../ui/kit.jsx';
 import { db } from '../db/db.js';
-import { getMeta, setMeta, getDeviceId, nowISO } from '../db/repo.js';
+import { getMeta, setMeta, getDeviceId, nowISO, resetLocalDevice } from '../db/repo.js';
 import { SYNC_TABLES, SUBSCRIPTION_FEE_PESEWAS, OFFLINE_GRACE_DAYS } from '../../shared/constants.js';
-import { syncNow, outboxSummary, getSession, onSyncEvent } from '../sync/engine.js';
+import { syncNow, outboxSummary, getSession, onSyncEvent, isSyncing } from '../sync/engine.js';
 import { encryptBackup, decryptBackup, serializeBackup, parseBackup, BACKUP_VERSION } from '../sync/crypto.js';
 import { formatMoney } from '../lib/calc/fees.js';
 import { round2 } from '../lib/calc/grading.js';
@@ -54,6 +54,26 @@ export default function SyncPage() {
     setSyncing(false);
     if (res.ok) toast(`Sync complete · ${res.pushed} sent, ${res.applied} received${res.conflicts ? `, ${res.conflicts} conflict${res.conflicts === 1 ? '' : 's'}` : ''}${res.rejected ? `, ${res.rejected} not accepted` : ''}`);
     else toast(res.error || 'Sync failed', 'error');
+  }
+
+  // "Reset this device": erase everything stored locally (records, outbox, conflicts, saved
+  // logins) and start fresh, instead of syncing old data to the server. The server copy and
+  // other devices are not touched.
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  async function doReset() {
+    if (isSyncing()) { toast('A sync is running — wait a moment and try again', 'error'); return; }
+    setResetBusy(true);
+    try {
+      await resetLocalDevice();
+      setResetOpen(false);
+      toast('This device was reset');
+      window.location.reload();
+    } catch (err) {
+      toast(err?.message || 'Reset failed', 'error');
+    } finally {
+      setResetBusy(false);
+    }
   }
 
   return (
@@ -108,6 +128,7 @@ export default function SyncPage() {
               username={session?.username || user?.username || ''}
               expired={Boolean(session?.expired)}
               pending={outbox?.total || 0}
+              onReset={() => setResetOpen(true)}
               onSignIn={async (password) => {
                 const res = await relogin({ password });
                 if (res?.ok) { toast('Signed in again — syncing now'); runSync(); }
@@ -139,18 +160,44 @@ export default function SyncPage() {
               <li>Teachers only receive their own classes and subjects from the server.</li>
             </ul>
           </div>
+
+          <div className="card border-2 border-red-200 p-5 dark:border-red-900/60">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-red-800 dark:text-red-200">
+              <AlertTriangle className="size-4" />Reset this device
+            </h3>
+            <p className="mt-1 text-[13px] leading-relaxed text-zinc-600 dark:text-zinc-300">
+              If this device has old data you do not want to send to the server — for example it was used for
+              another school or term — erase it here and start fresh <strong>instead of syncing</strong>. Everything
+              on this device is deleted: records, queued changes, the conflict log and saved logins. The server and
+              your other devices are not affected — sign in again afterwards and your school&apos;s data syncs back
+              down. Make an encrypted backup first (Backup &amp; restore tab) if you need to keep anything.
+            </p>
+            <button type="button" className="btn-danger mt-3" onClick={() => setResetOpen(true)} disabled={resetBusy}>
+              <Trash2 className="size-4" />Reset this device
+            </button>
+          </div>
         </div>
       ) : null}
 
       {tab === 'conflicts' ? <ConflictLog conflicts={conflicts || []} /> : null}
       {tab === 'backup' ? <BackupPanel school={school} user={user} onRestored={() => window.location.reload()} /> : null}
       {tab === 'subscription' ? <SubscriptionPanel subscription={subscription} canWrite={canWrite} school={school} role={role} online={online} /> : null}
+
+      <ConfirmDialog
+        open={resetOpen}
+        busy={resetBusy}
+        title="Reset this device?"
+        confirmLabel="Erase everything on this device"
+        message="This permanently deletes all data stored on this device: school records, queued changes, the conflict log and saved logins. It cannot be undone. The server and your other devices are not affected — sign in again afterwards and your school's data will sync back down. Make an encrypted backup first if you need to keep anything."
+        onConfirm={doReset}
+        onClose={() => setResetOpen(false)}
+      />
     </div>
   );
 }
 
 /** Shown when a device's session has expired (after 30 days) or the stored login is missing. */
-function SignInToSync({ username, expired, pending, onSignIn }) {
+function SignInToSync({ username, expired, pending, onSignIn, onReset }) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -178,6 +225,13 @@ function SignInToSync({ username, expired, pending, onSignIn }) {
             <Field label="Password" className="flex-1"><Input type="password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your password" autoComplete="current-password" /></Field>
             <button type="submit" className="btn-primary" disabled={busy || !password}>{busy ? <Spinner /> : <KeyRound className="size-4" />}Sign in again</button>
           </form>
+          {onReset ? (
+            <p className="mt-3 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+              This device has old data you would rather not send to the server?{' '}
+              <button type="button" className="font-semibold text-red-700 underline underline-offset-2 hover:no-underline dark:text-red-300" onClick={onReset}>Reset this device instead</button>
+              {' '}— it erases the local copy and starts fresh. The server and your other devices are not affected.
+            </p>
+          ) : null}
         </div>
       </div>
     </div>
