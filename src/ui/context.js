@@ -184,13 +184,13 @@ export function useAppState() {
     if (!clean || !password) return { error: 'Enter your username and password.' };
 
     // Demo-school accounts live on this device only (never sent to the server).
+    // Only a matching password signs in as the demo account; otherwise fall through to the
+    // normal paths, so a real school's account can never be shadowed by a demo username.
     const demoId = await getMeta('demo_school_id', null);
     if (demoId) {
       const demoUsers = (await db.users.where('school_id').equals(demoId).toArray()).filter((u) => !u.deleted_at);
       const demoUser = demoUsers.find((u) => String(u.username || '').toLowerCase() === clean);
-      if (demoUser) {
-        const ok = await verifyPassword(password, demoUser);
-        if (!ok) return { error: 'Incorrect username or password.' };
+      if (demoUser && await verifyPassword(password, demoUser)) {
         if (demoUser.active === false) return { error: 'This account has been disabled.' };
         const demoSchool = await db.schools.get(demoId);
         const newSession = { token: null, user: publicUser(demoUser), school: demoSchool || null, username: clean, demo: true };
