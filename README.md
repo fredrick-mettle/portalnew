@@ -71,6 +71,19 @@ server/        Express API: auth, sync, subscriptions/admin; SQLite via node:sql
 tests/         vitest suites for the calculations, sync merge/scope, backup and results operations
 ```
 
+## Deploy the app on Vercel
+
+The frontend is a static PWA (every record lives in the browser's IndexedDB), so it hosts on Vercel as-is.
+`vercel.json` sets the Vite framework preset, the SPA rewrite (so deep links like `/results` work on refresh)
+and no-cache headers for the service worker and manifest.
+
+- Import the repository in Vercel (Framework: Vite, Build: `npm run build`, Output: `dist`), or run `vercel --prod`.
+
+**About the sync server:** `server/` (Express + SQLite via `node:sqlite`) needs a host with a persistent disk
+(Render, Railway, Fly.io, a VPS, or a computer at the school). Vercel's serverless filesystem is ephemeral, so it
+is not deployed there. Without the API the app still works fully on each device (register/login offline, compute,
+print) — changes just stay on that device instead of syncing between devices.
+
 ## Notes / limits
 
 - Excel import accepts CSV files and pasted spreadsheet rows (not `.xlsx`).
