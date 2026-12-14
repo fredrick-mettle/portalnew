@@ -33,6 +33,7 @@ Environment variables (see `.env.example`):
 | `PORT` | `3001` | API port |
 | `DB_FILE` | `server/data/schoolportal.db` | SQLite database file |
 | `SUPERADMIN_PASSWORD` | random (printed once at first start) | Password for the `superadmin` account created on first run |
+| `DATABASE_URL` | unset | Postgres connection string. When set the API uses Postgres (Supabase) instead of the SQLite file — this is how the Vercel function stores data. Use Supabase's shared pooler, transaction mode (`aws-0-<region>.pooler.supabase.com:6543`, user `postgres.<ref>`). |
 
 First start creates the database and the Super Admin account. Sign in as `superadmin` at the login screen (or register a new school from there — the first user of a school is its **School Admin**).
 
@@ -41,7 +42,7 @@ For a production-style run: `npm run build && npm run start` (the API serves `di
 ## Test
 
 ```bash
-npm test             # vitest: 9 files, 163 tests (grading, fees, attendance, timetable, subscription, sync merge/scope, backup crypto, CSV/messages/analytics, results ops)
+npm test             # vitest: 10 files, 194 tests (grading, fees, attendance, timetable, subscription, sync merge/scope, backup crypto, CSV/messages/analytics, results ops, API end-to-end on a temp SQLite DB)
 ```
 
 ## How it works
@@ -67,23 +68,34 @@ src/sync/      sync engine, merge (LWW), scope/permissions, encrypted backup cry
 src/pages/     LoginPage, SetupWizard, Dashboard, Students, Results, Reports, ReportCard, Attendance, Fees,
                Messages, Timetable, Analytics, SyncPage, Settings, SuperAdmin
 src/ui/        app context, UI kit, preferences (theme/language)
-server/        Express API: auth, sync, subscriptions/admin; SQLite via node:sqlite
-tests/         vitest suites for the calculations, sync merge/scope, backup and results operations
+server/        Express API: app.js (routes), auth.js, scope.js, routes/; storage storeSqlite.js (local) / storePg.js (Postgres)
+api/           Vercel serverless function: re-exports the same Express app for /api/*
+tests/         vitest suites for the calculations, sync merge/scope, backup, results operations and the API flows
 ```
 
-## Deploy the app on Vercel
+## Deploy on Vercel (app + API)
 
-The frontend is a static PWA (every record lives in the browser's IndexedDB), so it hosts on Vercel as-is.
-`vercel.json` sets the Vite framework preset, the SPA rewrite (so deep links like `/results` work on refresh)
-and no-cache headers for the service worker and manifest.
+- Live at **https://portalnew-sigma.vercel.app** (Vercel project `portalnew`, linked to this repo; production branch `main`).
+- `vercel.json` sets the Vite preset (build `npm run build`, output `dist`), rewrites every `/api/*` request to the
+  single serverless function `api/index.js`, and adds the SPA fallback (deep links like `/results` work on refresh)
+  plus no-cache headers for the service worker and manifest.
+- The function runs the same Express API as `npm run server`, but stores data in **Supabase Postgres**:
+  - Vercel project env var `DATABASE_URL` = Supabase shared pooler, transaction mode:
+    `postgresql://postgres.<project-ref>:<db-password>@aws-0-eu-west-1.pooler.supabase.com:6543/postgres`
+  - Vercel project env var `SUPERADMIN_PASSWORD` = password for the built-in `superadmin` account
+    (created on the first API request; change it after first sign-in).
+  - The tables (`records`, `sessions`, `subscriptions`, `subscription_payments`, `server_meta`) are created
+    automatically on the first request and are locked down with row level security (only the API's
+    `postgres` connection can read them).
+- To redeploy: merge to `main` (auto-deploy is off for this project — trigger a deployment from the Vercel
+  dashboard/CLI) or run `vercel --prod`.
+- Sync is paged: pulls come back in pages (capped by rows and bytes) and pushes are split into batches, so a
+  school with large photo data stays under the 4.5 MB serverless request/response limit.
+- A school registered while the app was offline is adopted onto the server automatically the first time it
+  comes online (`POST /api/auth/adopt-school`), keeping its local ids, then syncs normally.
 
-- Live at **https://portalnew-sigma.vercel.app** (project `portalnew`, linked to this repo; production branch `main`).
-- To redeploy: merge to `main`, or import the repo in Vercel (Framework: Vite, Build: `npm run build`, Output: `dist`) / run `vercel --prod`.
-
-**About the sync server:** `server/` (Express + SQLite via `node:sqlite`) needs a host with a persistent disk
-(Render, Railway, Fly.io, a VPS, or a computer at the school). Vercel's serverless filesystem is ephemeral, so it
-is not deployed there. Without the API the app still works fully on each device (register/login offline, compute,
-print) — changes just stay on that device instead of syncing between devices.
+You can still host everything on one machine with `npm run build && npm start` (Express + SQLite file) —
+the same API code runs in both places.
 
 ## Notes / limits
 
@@ -91,3 +103,4 @@ print) — changes just stay on that device instead of syncing between devices.
 - Parent messages open WhatsApp (`wa.me`) or the phone's SMS app via links — no gateway is bundled.
 - Subscription payment is manual MoMo reconciliation in the Super Admin panel (no payment gateway).
 - Print/PDF uses the browser's print dialog ("Save as PDF").
+- Free-tier Supabase projects pause after a week without activity; open the app (or restore the project in the Supabase dashboard) to wake it.

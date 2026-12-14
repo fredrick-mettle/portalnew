@@ -1,0 +1,58 @@
+// Vercel serverless function: every /api/* request is rewritten here (see vercel.json)
+// and handled by the same Express app the local server uses. Storage is Supabase
+// Postgres (DATABASE_URL), since serverless disks are ephemeral.
+import { createApiApp } from '../server/app.js';
+import { ensureSuperAdmin } from '../server/auth.js';
+
+const app = createApiApp();
+let ready = null;
+
+function ensureReady() {
+  if (!ready) {
+    ready = ensureSuperAdmin()
+      .then((info) => {
+        if (info.created) console.log('[SchoolPortal] Super Admin created (username superadmin).');
+      })
+      .catch((err) => { ready = null; throw err; });
+  }
+  return ready;
+}
+
+/**
+ * Rebuild the original URL when Vercel rewrote /api/<path> to /api?__path=<path>.
+ * If the platform already passes the original path through (req.url stays /api/<path>),
+ * just strip the helper query param.
+ */
+export function normalizeUrl(req) {
+  const raw = req.url || '/';
+  const qIndex = raw.indexOf('?');
+  const rawPath = qIndex === -1 ? raw : raw.slice(0, qIndex);
+  const params = new URLSearchParams(qIndex === -1 ? '' : raw.slice(qIndex + 1));
+  const injected = params.get('__path');
+  params.delete('__path');
+  let path = rawPath;
+  if (injected !== null && (rawPath === '/api' || rawPath === '/api/')) {
+    // Only safe path characters, never "..", so a crafted value cannot escape /api.
+    if (!/^[A-Za-z0-9_\-/]*$/.test(injected) || injected.includes('..')) {
+      req.url = '/api/__bad_path__';
+      return;
+    }
+    path = `/api/${injected.replace(/^\/+/, '')}`;
+  }
+  const qs = params.toString();
+  req.url = path + (qs ? `?${qs}` : '');
+}
+
+export default async function handler(req, res) {
+  try {
+    await ensureReady();
+  } catch (err) {
+    console.error('[SchoolPortal] start-up failed:', err);
+    res.statusCode = 500;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ error: 'The server is not ready. Check DATABASE_URL.' }));
+    return;
+  }
+  normalizeUrl(req);
+  return app(req, res);
+}

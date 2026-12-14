@@ -1,0 +1,193 @@
+// SQLite storage for the API (local `npm run server` and tests), using Node's built-in node:sqlite.
+// Records are stored as JSON documents in one generic table so new tables need no migration.
+// Same interface as storePg.js, so the API code is shared between both hosts.
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS records (
+  tbl TEXT NOT NULL,
+  id TEXT NOT NULL,
+  school_id TEXT,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT,
+  last_seq INTEGER NOT NULL DEFAULT 0,
+  data TEXT NOT NULL,
+  PRIMARY KEY (tbl, id)
+);
+CREATE INDEX IF NOT EXISTS idx_records_seq ON records(tbl, school_id, last_seq);
+CREATE TABLE IF NOT EXISTS server_meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  school_id TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS subscriptions (
+  school_id TEXT PRIMARY KEY,
+  status TEXT NOT NULL DEFAULT 'trial',
+  paid_until INTEGER,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS subscription_payments (
+  id TEXT PRIMARY KEY,
+  school_id TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  method TEXT,
+  reference TEXT,
+  months INTEGER NOT NULL DEFAULT 1,
+  recorded_by TEXT,
+  created_at TEXT NOT NULL
+);
+`;
+
+export function createSqliteStore({ file }) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec(SCHEMA);
+
+  // node:sqlite is one synchronous connection and route handlers are async, so every
+  // store call goes through a queue. Calls made inside tx() run immediately on the
+  // open transaction (depth > 0); everything else waits its turn.
+  let chain = Promise.resolve();
+  let depth = 0;
+  function run(fn) {
+    if (depth > 0) return Promise.resolve().then(fn);
+    const next = chain.then(fn, fn);
+    chain = next.catch(() => {});
+    return next;
+  }
+
+  function readMeta(key, fallback = null) {
+    const row = db.prepare('SELECT value FROM server_meta WHERE key = ?').get(key);
+    return row ? JSON.parse(row.value) : fallback;
+  }
+  function writeMeta(key, value) {
+    db.prepare('INSERT INTO server_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .run(key, JSON.stringify(value ?? null));
+  }
+  let cachedSeq = null;
+  function currentSeqSync() {
+    if (cachedSeq === null) cachedSeq = Number(readMeta('seq', 0)) || 0;
+    return cachedSeq;
+  }
+  function nextSeqSync() {
+    cachedSeq = currentSeqSync() + 1;
+    writeMeta('seq', cachedSeq);
+    return cachedSeq;
+  }
+  function putRecordSync(tbl, record) {
+    const seq = nextSeqSync();
+    db.prepare(`
+      INSERT INTO records (tbl, id, school_id, updated_at, deleted_at, last_seq, data)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(tbl, id) DO UPDATE SET
+        school_id = excluded.school_id, updated_at = excluded.updated_at,
+        deleted_at = excluded.deleted_at, last_seq = excluded.last_seq, data = excluded.data
+    `).run(tbl, record.id, record.school_id ?? null, record.updated_at, record.deleted_at ?? null, seq, JSON.stringify(record));
+    return seq;
+  }
+
+  const store = {
+    // ---- meta + sequence ----
+    getMeta(key, fallback = null) { return run(() => readMeta(key, fallback)); },
+    setMeta(key, value) { return run(() => writeMeta(key, value)); },
+    currentSeq() { return run(() => currentSeqSync()); },
+    nextSeq() { return run(() => nextSeqSync()); },
+
+    // ---- records ----
+    getRecord(tbl, id) {
+      return run(() => {
+        const row = db.prepare('SELECT data FROM records WHERE tbl = ? AND id = ?').get(tbl, id);
+        return row ? JSON.parse(row.data) : null;
+      });
+    },
+    putRecord(tbl, record) { return run(() => putRecordSync(tbl, record)); },
+    listRecords(tbl, { schoolId } = {}) {
+      return run(() => {
+        const rows = schoolId
+          ? db.prepare('SELECT data FROM records WHERE tbl = ? AND (school_id = ? OR school_id IS NULL)').all(tbl, schoolId)
+          : db.prepare('SELECT data FROM records WHERE tbl = ?').all(tbl);
+        return rows.map((r) => JSON.parse(r.data));
+      });
+    },
+    recordsAfter(seq, limit = 400) {
+      return run(() => db.prepare('SELECT tbl, id, data, last_seq FROM records WHERE last_seq > ? ORDER BY last_seq ASC LIMIT ?')
+        .all(seq, limit)
+        .map((r) => ({ tbl: r.tbl, id: r.id, data: JSON.parse(r.data), seq: Number(r.last_seq) })));
+    },
+    deleteRecord(tbl, id) {
+      return run(() => { db.prepare('DELETE FROM records WHERE tbl = ? AND id = ?').run(tbl, id); });
+    },
+
+    // ---- sessions ----
+    insertSession({ tokenHash, userId, schoolId, createdAt, expiresAt }) {
+      return run(() => {
+        db.prepare('INSERT INTO sessions (token_hash, user_id, school_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)')
+          .run(tokenHash, userId, schoolId ?? null, createdAt, expiresAt);
+      });
+    },
+    getSessionRow(tokenHash) {
+      return run(() => {
+        const row = db.prepare('SELECT user_id, expires_at FROM sessions WHERE token_hash = ?').get(tokenHash);
+        return row ? { user_id: row.user_id, expires_at: row.expires_at } : null;
+      });
+    },
+    deleteSessionRow(tokenHash) {
+      return run(() => { db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash); });
+    },
+
+    // ---- subscriptions ----
+    getSubscriptionRow(schoolId) {
+      return run(() => {
+        const row = db.prepare('SELECT school_id, status, paid_until, updated_at FROM subscriptions WHERE school_id = ?').get(schoolId);
+        return row ? { ...row, paid_until: row.paid_until == null ? null : Number(row.paid_until) } : null;
+      });
+    },
+    upsertSubscription({ schoolId, status, paidUntil, updatedAt }) {
+      return run(() => {
+        db.prepare(`INSERT INTO subscriptions (school_id, status, paid_until, updated_at) VALUES (?, ?, ?, ?)
+                    ON CONFLICT(school_id) DO UPDATE SET status = excluded.status, paid_until = excluded.paid_until, updated_at = excluded.updated_at`)
+          .run(schoolId, status, paidUntil ?? null, updatedAt);
+      });
+    },
+    allSubscriptions() {
+      return run(() => db.prepare('SELECT school_id, status, paid_until, updated_at FROM subscriptions').all()
+        .map((row) => ({ ...row, paid_until: row.paid_until == null ? null : Number(row.paid_until) })));
+    },
+    insertPayment(p) {
+      return run(() => {
+        db.prepare('INSERT INTO subscription_payments (id, school_id, amount, method, reference, months, recorded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(p.id, p.school_id, p.amount, p.method, p.reference, p.months, p.recorded_by, p.created_at);
+      });
+    },
+    listPayments(limit = 200) {
+      return run(() => db.prepare('SELECT * FROM subscription_payments ORDER BY created_at DESC LIMIT ?').all(limit));
+    },
+
+    // ---- transactions ----
+    tx(fn) {
+      return run(async () => {
+        db.exec('BEGIN');
+        depth++;
+        try {
+          const out = await fn();
+          db.exec('COMMIT');
+          return out;
+        } catch (err) {
+          db.exec('ROLLBACK');
+          throw err;
+        } finally {
+          depth--;
+        }
+      });
+    },
+
+    close() { return run(() => { db.close(); }); },
+  };
+
+  return store;
+}

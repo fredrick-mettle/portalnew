@@ -108,9 +108,31 @@ async function applyRemote(tables, pendingByTable) {
   return stats;
 }
 
+/** Split pushed changes into request-sized batches (records carry photos, so bytes matter). */
+function splitChanges(changes, maxBytes = 2_500_000) {
+  const batches = [];
+  let current = {};
+  let bytes = 0;
+  const flush = () => { if (Object.keys(current).length) { batches.push(current); current = {}; bytes = 0; } };
+  for (const [table, records] of Object.entries(changes)) {
+    if (!Array.isArray(records) || records.length === 0) continue;
+    for (const record of records) {
+      const size = JSON.stringify(record).length + 40;
+      if (bytes > 0 && bytes + size > maxBytes) flush();
+      if (!current[table]) current[table] = [];
+      current[table].push(record);
+      bytes += size;
+    }
+  }
+  flush();
+  return batches;
+}
+
 /**
  * Run one full sync cycle. Safe to call often: concurrent calls share the same promise.
- * Returns { ok, pushed, pulled, applied, conflicts, cursor, error? }.
+ * Pushes local changes in size-bounded batches, then pulls remote changes page by page
+ * (the server caps each response, so big schools with photos sync over several requests).
+ * Returns { ok, pushed, applied, keptLocal, conflicts, cursor, error? }.
  */
 export async function syncNow({ force = false } = {}) {
   if (running) return running;
@@ -122,7 +144,7 @@ export async function syncNow({ force = false } = {}) {
 
       emit({ type: 'start' });
       const device_id = await getDeviceId();
-      const cursor = Number(await getMeta('sync_cursor', 0)) || 0;
+      let cursor = Number(await getMeta('sync_cursor', 0)) || 0;
       const { changes, lastSeq } = await buildChanges();
 
       const pendingByTable = {};
@@ -130,50 +152,84 @@ export async function syncNow({ force = false } = {}) {
         pendingByTable[table] = new Set(records.map((r) => r.id));
       }
 
-      const res = await api('/sync', {
-        method: 'POST',
-        token: session.token,
-        body: { device_id, since: cursor, changes },
-      });
+      const stats = { applied: 0, keptLocal: 0, conflicts: 0 };
+      let pushedCount = 0;
+      let serverTime = null;
+      let subscription = null;
 
-      const stats = await applyRemote(res.tables, pendingByTable);
-
-      // Log server-side rejections where the server copy won.
-      for (const c of res.conflicts || []) {
-        await db.conflicts.add({
-          table: c.table, record_id: c.record_id, winner: 'remote',
-          local: c.local, remote: c.remote, resolved_at: nowISO(),
-          note: 'The server had a newer version of this record. The newer version was kept.',
-        });
-        stats.conflicts++;
+      async function request(body) {
+        const res = await api('/sync', { method: 'POST', token: session.token, body });
+        serverTime = res.server_time || serverTime;
+        if (res.subscription) subscription = res.subscription;
+        const pageStats = await applyRemote(res.tables, pendingByTable);
+        stats.applied += pageStats.applied;
+        stats.keptLocal += pageStats.keptLocal;
+        stats.conflicts += pageStats.conflicts;
+        // Log server-side rejections where the server copy won.
+        for (const c of res.conflicts || []) {
+          await db.conflicts.add({
+            table: c.table, record_id: c.record_id, winner: 'remote',
+            local: c.local, remote: c.remote, resolved_at: nowISO(),
+            note: 'The server had a newer version of this record. The newer version was kept.',
+          });
+          stats.conflicts++;
+        }
+        const next = Number(res.cursor);
+        const progressed = Number.isFinite(next) && next > cursor;
+        if (progressed) {
+          cursor = next;
+          await setMeta('sync_cursor', cursor);
+        }
+        return { hasMore: Boolean(res.has_more) && progressed };
       }
 
-      // Clear pushed outbox entries (only those that existed when we started).
-      const entries = await db.outbox.toArray();
-      await db.outbox.bulkDelete(entries.filter((e) => e.seq <= lastSeq).map((e) => e.seq));
+      // 1. Push (and pull the first page). An empty outbox still pulls.
+      const batches = splitChanges(changes);
+      let hasMore = false;
+      if (batches.length === 0) {
+        hasMore = (await request({ device_id, since: cursor, changes: {} })).hasMore;
+      } else {
+        for (let i = 0; i < batches.length; i++) {
+          const batch = batches[i];
+          pushedCount += Object.values(batch).reduce((a, list) => a + list.length, 0);
+          const { hasMore: more } = await request({ device_id, since: cursor, changes: batch });
+          hasMore = more;
+        }
+        // Clear pushed outbox entries only after every batch is stored server-side.
+        // (A repeat push after a failure is harmless: last-write-wins makes it idempotent.)
+        const entries = await db.outbox.toArray();
+        await db.outbox.bulkDelete(entries.filter((e) => e.seq <= lastSeq).map((e) => e.seq));
+      }
 
-      await setMeta('sync_cursor', res.cursor ?? cursor);
+      // 2. Pull remaining pages.
+      let pages = 0;
+      while (hasMore && pages < 200) {
+        pages++;
+        const { hasMore: more } = await request({ device_id, since: cursor, changes: {} });
+        hasMore = more;
+      }
+
       await setMeta('last_sync_at', nowISO());
 
-      if (res.subscription) {
+      if (subscription) {
         const prev = (await getMeta('subscription', null)) || {};
         await setMeta('subscription', {
-          status: res.subscription.status,
-          paid_until: res.subscription.paid_until,
+          status: subscription.status,
+          paid_until: subscription.paid_until,
           last_checked_at: Date.now(),
-          trial: res.subscription.status === 'trial',
+          trial: subscription.status === 'trial',
           previous_status: prev.status ?? null,
         });
       }
 
       const result = {
         ok: true,
-        pushed: Object.values(changes).reduce((a, list) => a + list.length, 0),
+        pushed: pushedCount,
         applied: stats.applied,
         keptLocal: stats.keptLocal,
         conflicts: stats.conflicts,
-        cursor: res.cursor,
-        serverTime: res.server_time,
+        cursor,
+        serverTime,
       };
       emit({ type: 'done', result });
       return result;

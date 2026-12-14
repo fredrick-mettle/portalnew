@@ -1,12 +1,12 @@
 // Server-side record visibility rules. Mirrors the client's role rules so a teacher's
 // device only receives their own classes and subjects.
-import { listRecords, deleteRecord } from './db.js';
+import { listRecords } from './db.js';
 import { tablesForUser } from '../src/sync/scope.js';
 
 const ADMIN_LIKE = ['super_admin', 'school_admin', 'headteacher'];
 
 /** Work out a teacher's scope from the records already on the server. */
-export function buildScope(user) {
+export async function buildScope(user) {
   const scope = {
     role: user.role,
     schoolId: user.school_id,
@@ -23,9 +23,9 @@ export function buildScope(user) {
     // Accountant only gets the tables listed in tablesForUser; no class filtering.
     if (ADMIN_LIKE.includes(user.role)) return scope;
   }
-  const classes = listRecords('classes', { schoolId: user.school_id }).filter((c) => !c.deleted_at);
-  const assignments = listRecords('teachingAssignments', { schoolId: user.school_id }).filter((a) => !a.deleted_at && a.teacher_id === user.id);
-  const classSubjects = listRecords('classSubjects', { schoolId: user.school_id }).filter((cs) => !cs.deleted_at);
+  const classes = (await listRecords('classes', { schoolId: user.school_id })).filter((c) => !c.deleted_at);
+  const assignments = (await listRecords('teachingAssignments', { schoolId: user.school_id })).filter((a) => !a.deleted_at && a.teacher_id === user.id);
+  const classSubjects = (await listRecords('classSubjects', { schoolId: user.school_id })).filter((cs) => !cs.deleted_at);
   const classTeachers = classes.filter((c) => c.class_teacher_id === user.id);
 
   if (user.role === 'class_teacher' || user.role === 'headteacher') {
@@ -43,7 +43,7 @@ export function buildScope(user) {
     }
   }
   if (scope.classIds.size > 0) {
-    const enrollments = listRecords('enrollments', { schoolId: user.school_id });
+    const enrollments = await listRecords('enrollments', { schoolId: user.school_id });
     for (const e of enrollments) {
       if (!e.deleted_at && scope.classIds.has(e.class_id)) scope.studentIds.add(e.student_id);
     }
@@ -110,5 +110,3 @@ export function redactForUser(user, tbl, record) {
   }
   return record;
 }
-
-export { deleteRecord };

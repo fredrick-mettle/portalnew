@@ -90,6 +90,38 @@ export function useAppState() {
   const pendingCount = useLiveQuery(async () => db.outbox.count(), []);
   useEffect(() => { setPending(pendingCount || 0); }, [pendingCount]);
 
+  /**
+   * A school registered while the app was offline has no server account yet.
+   * The first time it is online, adopt it onto the server (same ids), then sync.
+   */
+  async function adoptOfflineSchool() {
+    const s = await getSession();
+    if (!s || s.token || !s.offlineCreated || !user?.id) return false;
+    const localSchool = await db.schools.get(user.school_id);
+    const localUser = await db.users.get(user.id);
+    if (!localSchool || !localUser || localUser.deleted_at) return false;
+    try {
+      const res = await api('/auth/adopt-school', { method: 'POST', body: { school: localSchool, user: localUser } });
+      const newSession = { ...s, token: res.token, expires_at: res.expires_at, user: publicUser(localUser), school: res.school || localSchool, offlineCreated: false };
+      await setSession(newSession);
+      await setMeta(`token:${localUser.id}`, res.token);
+      if (res.subscription) {
+        await setMeta('subscription', {
+          status: res.subscription.status, paid_until: res.subscription.paid_until,
+          last_checked_at: Date.now(), trial: res.subscription.status === 'trial',
+        });
+      }
+      setSessionState(newSession);
+      return true;
+    } catch (err) {
+      if (err.status === 409) {
+        // Already on the server (e.g. adopted from another tab): it needs an online sign-in.
+        return false;
+      }
+      return false;
+    }
+  }
+
   // Periodic sync + on regaining connectivity.
   const syncTimer = useRef(null);
   const signedIn = Boolean(session?.token && user) || Boolean(user);
@@ -99,6 +131,7 @@ export function useAppState() {
     const run = async () => {
       if (cancelled) return;
       setSyncState((s) => ({ ...s, syncing: true }));
+      await adoptOfflineSchool();
       const result = await syncNow();
       if (cancelled) return;
       setSyncState({ syncing: false, lastResult: result, lastSyncAt: new Date().toISOString() });

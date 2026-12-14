@@ -1,15 +1,18 @@
-// Request middleware for the API.
+// Request middleware for the API. Auth is async (session lookup is awaited in the store),
+// so tokens are resolved per request by attachUser.
 import { userFromToken } from './auth.js';
 
 /** Reads "Authorization: Bearer <token>" and attaches req.user when valid. */
-export function attachUser(req, res, next) {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
-  if (token) {
-    req.token = token;
-    req.user = userFromToken(token);
-  }
-  next();
+export async function attachUser(req, res, next) {
+  try {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+    if (token) {
+      req.token = token;
+      req.user = await userFromToken(token);
+    }
+    next();
+  } catch (err) { next(err); }
 }
 
 export function requireAuth(req, res, next) {
