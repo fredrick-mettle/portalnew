@@ -10,10 +10,19 @@ import { SUBSCRIPTION_FEE_PESEWAS, nextPaidUntilMonths } from '../../shared/subs
 export const subscriptionRouter = Router();
 export const adminRouter = Router();
 
+// Platform payment details shown to schools on the Subscription tab (set in the hosting env).
+function payTo() {
+  return {
+    momo_number: process.env.MOMO_NUMBER || '',
+    momo_name: process.env.MOMO_NAME || '',
+    fee: SUBSCRIPTION_FEE_PESEWAS,
+  };
+}
+
 // Any signed-in user can ask about their own school's subscription.
 subscriptionRouter.get('/mine', requireAuth, wrap(async (req, res) => {
-  if (!req.user.school_id) return res.json({ subscription: null });
-  res.json({ subscription: await refreshSubscription(req.user.school_id) });
+  if (!req.user.school_id) return res.json({ subscription: null, pay_to: null });
+  res.json({ subscription: await refreshSubscription(req.user.school_id), pay_to: payTo() });
 }));
 
 // ---------- Super Admin ----------

@@ -69,14 +69,15 @@ function queryTab() {
 // ---------- Profile ----------
 
 function ProfileTab({ school, canEdit }) {
-  const [form, setForm] = useState({});
+  const profileOf = (s) => ({
+    name: s?.name || '', motto: s?.motto || '', address: s?.address || '', phone: s?.phone || '',
+    email: s?.email || '', headteacher_name: s?.headteacher_name || s?.headmaster_name || '', logo: s?.logo || null,
+  });
+  const [form, setForm] = useState(() => profileOf(school));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
-    setForm({
-      name: school.name || '', motto: school.motto || '', address: school.address || '', phone: school.phone || '',
-      email: school.email || '', headteacher_name: school.headteacher_name || school.headmaster_name || '', logo: school.logo || null,
-    });
+    setForm(profileOf(school));
   }, [school.id, school.updated_at]);
 
   async function save(e) {

@@ -33,6 +33,8 @@ Environment variables (see `.env.example`):
 | `PORT` | `3001` | API port |
 | `DB_FILE` | `server/data/schoolportal.db` | SQLite database file |
 | `SUPERADMIN_PASSWORD` | random (printed once at first start) | Password for the `superadmin` account created on first run |
+| `MOMO_NUMBER` | unset | Mobile Money number schools pay their subscription to (shown on Sync & Backup → Subscription). |
+| `MOMO_NAME` | unset | Name shown next to the MoMo number (e.g. the account holder). |
 | `DATABASE_URL` | unset | Postgres connection string. When set the API uses Postgres (Supabase) instead of the SQLite file — this is how the Vercel function stores data. Use Supabase's shared pooler, transaction mode (`aws-<N>-<region>.pooler.supabase.com:6543`, user `postgres.<ref>`); copy the exact host from the Supabase Connect dialog — `<N>` is the project's cluster and cannot be guessed (a wrong `N` gives `tenant/user ... not found`). |
 
 First start creates the database and the Super Admin account. Sign in as `superadmin` at the login screen (or register a new school from there — the first user of a school is its **School Admin**).
@@ -42,7 +44,7 @@ For a production-style run: `npm run build && npm run start` (the API serves `di
 ## Test
 
 ```bash
-npm test             # vitest: 10 files, 194 tests (grading, fees, attendance, timetable, subscription, sync merge/scope, backup crypto, CSV/messages/analytics, results ops, API end-to-end on a temp SQLite DB)
+npm test             # vitest: 13 files, 213 tests — calc units, API end-to-end, a two-device teacher journey, jsdom page renders, and the offline registration flow
 ```
 
 ## How it works

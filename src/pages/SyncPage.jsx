@@ -29,10 +29,12 @@ const TABLE_LABELS = {
 };
 
 export default function SyncPage() {
-  const { online, syncState, pending, sync, user, school, role, subscription, canWrite, deviceId } = useApp();
+  const { online, syncState, pending, sync, user, school, role, subscription, canWrite, deviceId, relogin } = useApp();
   const [tab, setTab] = useState('status');
   const [syncing, setSyncing] = useState(false);
   const [lastResult, setLastResult] = useState(null);
+  const session = useLiveQuery(() => getSession(), []);
+  const needsSignIn = Boolean(session && !session.token && !session.offlineCreated);
 
   const outbox = useLiveQuery(async () => {
     const rows = await db.outbox.toArray();
@@ -50,7 +52,7 @@ export default function SyncPage() {
     const res = await syncNow({ force: true });
     setLastResult(res);
     setSyncing(false);
-    if (res.ok) toast(`Sync complete · ${res.pushed} sent, ${res.applied} received${res.conflicts ? `, ${res.conflicts} conflict${res.conflicts === 1 ? '' : 's'}` : ''}`);
+    if (res.ok) toast(`Sync complete · ${res.pushed} sent, ${res.applied} received${res.conflicts ? `, ${res.conflicts} conflict${res.conflicts === 1 ? '' : 's'}` : ''}${res.rejected ? `, ${res.rejected} not accepted` : ''}`);
     else toast(res.error || 'Sync failed', 'error');
   }
 
@@ -77,11 +79,35 @@ export default function SyncPage() {
 
           {lastResult?.ok ? (
             <Banner tone="success" icon={CheckCircle2} title="Last sync succeeded">
-              Sent {lastResult.pushed} record{lastResult.pushed === 1 ? '' : 's'}, received {lastResult.applied} update{lastResult.applied === 1 ? '' : 's'}{lastResult.conflicts ? `, resolved ${lastResult.conflicts} conflict${lastResult.conflicts === 1 ? '' : 's'}` : ''}.
+              Sent {lastResult.pushed} record{lastResult.pushed === 1 ? '' : 's'}, received {lastResult.applied} update{lastResult.applied === 1 ? '' : 's'}{lastResult.conflicts ? `, resolved ${lastResult.conflicts} conflict${lastResult.conflicts === 1 ? '' : 's'}` : ''}{lastResult.rejected ? `, ${lastResult.rejected} change${lastResult.rejected === 1 ? ' was' : 's were'} not accepted by the server (see the conflict log)` : ''}.
             </Banner>
           ) : null}
-          {lastResult && !lastResult.ok && !lastResult.skipped ? <Banner tone="danger" title="Sync did not complete">{lastResult.error}. Nothing is lost — your changes stay in the outbox and will retry automatically.</Banner> : null}
+          {(() => {
+            const failed = lastResult && !lastResult.ok && !lastResult.skipped ? lastResult : (syncState.lastResult && !syncState.lastResult.ok && !syncState.lastResult.skipped && !syncState.needsSignIn ? syncState.lastResult : null);
+            if (!failed) return null;
+            const authError = failed.status === 401;
+            return (
+              <Banner tone="danger" title="Sync did not complete">
+                {authError ? 'The server did not accept this device’s login (it may have expired). ' : `${failed.error}. `}
+                Nothing is lost — your changes stay in the outbox and will retry automatically.
+              </Banner>
+            );
+          })()}
+
           {!online ? <Banner tone="info" icon={WifiOff} title="You are offline">Keep working as normal. Every change is saved on this device and queued below. When you get internet, it syncs by itself or tap “Sync now”.</Banner> : null}
+
+          {online && needsSignIn ? (
+            <SignInToSync
+              username={session?.username || user?.username || ''}
+              expired={Boolean(session?.expired)}
+              pending={outbox?.total || 0}
+              onSignIn={async (password) => {
+                const res = await relogin({ password });
+                if (res?.ok) { toast('Signed in again — syncing now'); runSync(); }
+                return res;
+              }}
+            />
+          ) : null}
 
           <Card className="overflow-hidden">
             <CardHeader title="Outbox queue" subtitle={`${outbox?.total || 0} change${outbox?.total === 1 ? '' : 's'} waiting to be sent to the server`} />
@@ -112,6 +138,41 @@ export default function SyncPage() {
       {tab === 'conflicts' ? <ConflictLog conflicts={conflicts || []} /> : null}
       {tab === 'backup' ? <BackupPanel school={school} user={user} onRestored={() => window.location.reload()} /> : null}
       {tab === 'subscription' ? <SubscriptionPanel subscription={subscription} canWrite={canWrite} school={school} role={role} online={online} /> : null}
+    </div>
+  );
+}
+
+/** Shown when a device's session has expired (after 30 days) or the stored login is missing. */
+function SignInToSync({ username, expired, pending, onSignIn }) {
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(e) {
+    e.preventDefault();
+    if (!password) return;
+    setBusy(true); setError('');
+    const res = await onSignIn(password);
+    setBusy(false);
+    if (res?.error) setError(res.error); else setPassword('');
+  }
+  return (
+    <div className="card border-2 border-red-200 p-5 dark:border-red-900/60">
+      <div className="flex items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300"><KeyRound className="size-5" /></span>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Sign in again to resume syncing</h3>
+          <p className="mt-0.5 text-sm text-zinc-600 dark:text-zinc-300">
+            {expired ? 'This device’s login expired (logins last 30 days).' : 'This device needs an online sign-in once to sync.'}
+            {' '}Your data is safe on this device{pending ? ` and ${pending} change${pending === 1 ? '' : 's'} are waiting to sync` : ''}. Enter your password to reconnect — nothing is lost.
+          </p>
+          {error ? <Banner tone="danger" className="mt-3">{error}</Banner> : null}
+          <form onSubmit={submit} className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+            <Field label="Username" className="sm:w-44"><Input value={username} disabled autoCapitalize="none" /></Field>
+            <Field label="Password" className="flex-1"><Input type="password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your password" autoComplete="current-password" /></Field>
+            <button type="submit" className="btn-primary" disabled={busy || !password}>{busy ? <Spinner /> : <KeyRound className="size-4" />}Sign in again</button>
+          </form>
+        </div>
+      </div>
     </div>
   );
 }
@@ -320,7 +381,7 @@ function BackupPanel({ school, user, onRestored }) {
 
 function SubscriptionPanel({ subscription, canWrite, school, role, online }) {
   const { state, subscription: cached } = subscription;
-  const [payments, setPayments] = useState([]);
+  const [payTo, setPayTo] = useState(null);
   const [loading, setLoading] = useState(false);
   const paidUntil = cached?.paid_until;
   const isAdmin = ['school_admin', 'headteacher'].includes(role);
@@ -331,7 +392,7 @@ function SubscriptionPanel({ subscription, canWrite, school, role, online }) {
       setLoading(true);
       try {
         const res = await api('/subscription/mine', { token: (await getSession())?.token });
-        if (res?.subscription) setPayments(res.subscription);
+        if (res?.pay_to) setPayTo(res.pay_to);
       } catch { /* offline is fine */ } finally { setLoading(false); }
     })();
   }, [online]);
@@ -372,9 +433,20 @@ function SubscriptionPanel({ subscription, canWrite, school, role, online }) {
 
       <Card className="p-5">
         <h3 className="flex items-center gap-2 text-base font-semibold text-zinc-900 dark:text-zinc-100"><CreditCard className="size-5 text-gold-600" />How to pay by MoMo</h3>
+        <div className="mt-3 rounded-xl bg-gold-50 px-4 py-3 dark:bg-gold-500/10">
+          <p className="text-xs font-semibold uppercase tracking-wide text-gold-800 dark:text-gold-300">Pay to</p>
+          {payTo?.momo_number ? (
+            <p className="mt-0.5 text-lg font-bold tracking-wide text-zinc-900 dark:text-zinc-50">
+              <a href={`tel:${payTo.momo_number}`} className="hover:underline">{payTo.momo_number}</a>
+              {payTo.momo_name ? <span className="ml-2 text-sm font-medium text-zinc-600 dark:text-zinc-300">({payTo.momo_name})</span> : null}
+            </p>
+          ) : (
+            <p className="mt-0.5 text-sm text-zinc-600 dark:text-zinc-300">{payTo === null ? (online ? 'Loading…' : 'Connect to the internet once to see the payment number, or ask SchoolPortal support.') : 'Ask SchoolPortal support for the MoMo number to pay.'}</p>
+          )}
+        </div>
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
           <li>Dial <strong>*170#</strong> (MTN MoMo), <strong>*110#</strong> (Telecel Cash) or <strong>*227#</strong> (AT Money) on your phone.</li>
-          <li>Choose <strong>Send Money</strong> and send <strong>{formatMoney(SUBSCRIPTION_FEE_PESEWAS)}</strong> to the SchoolPortal merchant number given to you when you registered (shown on your receipt).</li>
+          <li>Choose <strong>Send Money</strong> and send <strong>{formatMoney(SUBSCRIPTION_FEE_PESEWAS)}</strong> to the number above.</li>
           <li>Use your school name as the <strong>reference</strong>: <strong>{school?.name || 'your school'}</strong>.</li>
           <li>Keep the MoMo transaction ID. When you next open the app online, the Super Admin confirms the payment and your school unlocks for another month.</li>
         </ol>

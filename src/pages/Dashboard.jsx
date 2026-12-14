@@ -49,8 +49,30 @@ export default function Dashboard() {
     };
   }, [schoolId]);
 
+  // Fee summary for the current term. Must be declared before any early return: hooks
+  // cannot run conditionally, or React throws when the first live-query result arrives.
+  const currentTerm = data?.currentTerm || null;
+  const yearId = data?.year?.id;
+  const feeStructures = data?.feeStructures;
+  const enrollments = data?.enrollments;
+  const payments = data?.payments;
+  const termFees = useMemo(() => {
+    if (!currentTerm || !feeStructures || !enrollments || !payments) return null;
+    const structures = feeStructures.filter((f) => f.term_id === currentTerm.id);
+    if (structures.length === 0) return null;
+    const byClass = new Map(structures.map((f) => [f.class_id, f]));
+    const termEnroll = enrollments.filter((e) => e.year_id === yearId);
+    const rows = termEnroll.map((e) => {
+      const structure = byClass.get(e.class_id);
+      const due = structure ? structureTotal(structure) : 0;
+      const paid = payments.filter((p) => p.student_id === e.student_id && p.term_id === currentTerm.id).reduce((a, p) => a + Number(p.amount || 0), 0);
+      return { due, paid };
+    }).filter((r) => r.due > 0);
+    return collectionSummary(rows);
+  }, [currentTerm, feeStructures, enrollments, payments, yearId]);
+
   if (!data) return null;
-  const { year, terms, currentTerm, classes, users, students, enrollments, payments, feeStructures, attendance, setupDone } = data;
+  const { year, terms, classes, users, students, attendance, setupDone } = data;
   const cls = yearClasses(classes, year?.id);
   const teachers = users.filter((u) => ['class_teacher', 'subject_teacher'].includes(u.role) && u.active !== false);
   const activeStudents = students.filter((s) => s.status !== 'completed' && s.status !== 'left');
@@ -60,22 +82,6 @@ export default function Dashboard() {
   if (role === 'class_teacher') {
     cls.filter((c) => c.class_teacher_id === user.id).forEach((c) => myClassIds.add(c.id));
   }
-
-  // Fee summary for the current term
-  const termFees = useMemo(() => {
-    if (!currentTerm) return null;
-    const structures = feeStructures.filter((f) => f.term_id === currentTerm.id);
-    if (structures.length === 0) return null;
-    const byClass = new Map(structures.map((f) => [f.class_id, f]));
-    const termEnroll = enrollments.filter((e) => e.year_id === year?.id);
-    const rows = termEnroll.map((e) => {
-      const structure = byClass.get(e.class_id);
-      const due = structure ? structureTotal(structure) : 0;
-      const paid = payments.filter((p) => p.student_id === e.student_id && p.term_id === currentTerm.id).reduce((a, p) => a + Number(p.amount || 0), 0);
-      return { due, paid };
-    }).filter((r) => r.due > 0);
-    return collectionSummary(rows);
-  }, [currentTerm, feeStructures, enrollments, payments, year?.id]);
 
   const todayAttendance = attendance.filter((a) => a.date === todayISO());
   const todayTotals = attendanceTotals(todayAttendance);
