@@ -66,6 +66,12 @@ export async function newRecord(schoolId, fields = {}) {
 
 /** Queue a record to be pushed on the next sync. */
 export async function enqueue(table, recordId, op = 'put') {
+  // The demo school is sample data kept on this device only: never queue it for the server.
+  const demoId = await getMeta('demo_school_id', null);
+  if (demoId) {
+    const rec = await db.table(table).get(recordId);
+    if (rec && rec.school_id === demoId) return;
+  }
   await db.outbox.add({ table, record_id: recordId, op, created_at: nowISO() });
 }
 

@@ -44,7 +44,7 @@ For a production-style run: `npm run build && npm run start` (the API serves `di
 ## Test
 
 ```bash
-npm test             # vitest: 13 files, 219 tests — calc units, API end-to-end, a two-device teacher journey, jsdom page renders, and the offline registration flow
+npm test             # vitest: 15 files, 228 tests — calc units, API end-to-end, a two-device teacher journey, jsdom page renders, the offline registration flow, and the demo school
 ```
 
 ## How it works
@@ -55,6 +55,8 @@ npm test             # vitest: 13 files, 219 tests — calc units, API end-to-en
 - **Term lock** — locking a term in Results blocks score and comment saves in the data layer (`assertTermOpen`), not just in the UI.
 - **Subscription** — monthly MoMo subscription recorded by the Super Admin; checked when online; 14 days of offline grace, then read-only. Data is never deleted.
 - **Languages & theme** — English, Twi, Ga, Ewe; light/dark/system (Settings → Language & appearance).
+- **Demo school** — “Try a demo school” on the login screen loads a finished sample school (2 classes, 12 students, 54 Term 1 scores, comments, 3 days of attendance, fee structures, payments, templates and a timetable) kept on this device only — it never enters the outbox or syncs. Demo logins all use the password `demo123` (`demo_admin`, `demo_head`, `demo_teacher1`, `demo_teacher2`, `demo_accountant`). Leave the demo on Sync & Backup or by signing out.
+- **Onboarding guide** — Guide (sidebar / More) walks through setup, students, scores, report cards, attendance, fees, messages, timetable, analytics, sync/backup, staff and phone use, with a link to every page.
 
 ## Roles
 
@@ -68,7 +70,7 @@ src/lib/calc/  pure calculations: grading, fees, attendance, timetable, analytic
 src/db/        Dexie schema, repo helpers, domain operations (ops.js), live queries, school setup helpers
 src/sync/      sync engine, merge (LWW), scope/permissions, encrypted backup crypto, API client
 src/pages/     LoginPage, SetupWizard, Dashboard, Students, Results, Reports, ReportCard, Attendance, Fees,
-               Messages, Timetable, Analytics, SyncPage, Settings, SuperAdmin
+               Messages, Timetable, Analytics, SyncPage, Settings, SuperAdmin, Guide
 src/ui/        app context, UI kit, preferences (theme/language)
 server/        Express API: app.js (routes), auth.js, scope.js, routes/; storage storeSqlite.js (local) / storePg.js (Postgres)
 api/           Vercel serverless function: re-exports the same Express app for /api/*

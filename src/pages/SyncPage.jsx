@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   RefreshCw, CloudUpload, CloudCheck, Wifi, WifiOff, ShieldCheck, Download, Upload, KeyRound, Trash2,
-  AlertTriangle, CheckCircle2, History, Lock, CreditCard, FileJson, RotateCcw, Info,
+  AlertTriangle, CheckCircle2, History, Lock, CreditCard, FileJson, RotateCcw, Info, Sparkles,
 } from 'lucide-react';
 import { useApp } from '../ui/context.js';
 import {
@@ -29,12 +29,12 @@ const TABLE_LABELS = {
 };
 
 export default function SyncPage() {
-  const { online, syncState, pending, sync, user, school, role, subscription, canWrite, deviceId, relogin } = useApp();
+  const { online, syncState, pending, sync, user, school, role, subscription, canWrite, deviceId, relogin, isDemo, removeDemo } = useApp();
   const [tab, setTab] = useState('status');
   const [syncing, setSyncing] = useState(false);
   const [lastResult, setLastResult] = useState(null);
   const session = useLiveQuery(() => getSession(), []);
-  const needsSignIn = Boolean(session && !session.token && !session.offlineCreated);
+  const needsSignIn = Boolean(session && !session.token && !session.offlineCreated && !session.demo);
 
   const outbox = useLiveQuery(async () => {
     const rows = await db.outbox.toArray();
@@ -59,7 +59,7 @@ export default function SyncPage() {
   return (
     <div>
       <PageHeader title="Sync & Backup" icon={RefreshCw} subtitle="Your data lives on this device first. Sync shares it with your other devices, and backups keep it safe."
-        actions={<button type="button" className="btn-primary" onClick={runSync} disabled={!online || syncing}>{syncing ? <Spinner /> : <RefreshCw className={cx('size-4', syncing && 'animate-spin')} />}{online ? 'Sync now' : 'Offline'}</button>} />
+        actions={<button type="button" className="btn-primary" onClick={runSync} disabled={isDemo || !online || syncing}>{syncing ? <Spinner /> : <RefreshCw className={cx('size-4', syncing && 'animate-spin')} />}{isDemo ? 'Demo — local only' : online ? 'Sync now' : 'Offline'}</button>} />
 
       <Tabs className="mb-4" value={tab} onChange={setTab} tabs={[
         { id: 'status', label: 'Status', icon: RefreshCw },
@@ -67,6 +67,13 @@ export default function SyncPage() {
         { id: 'backup', label: 'Backup & restore', icon: ShieldCheck },
         { id: 'subscription', label: 'Subscription', icon: CreditCard },
       ]} />
+
+      {isDemo ? (
+        <Banner tone="info" icon={Sparkles} className="mb-4" title="Demo school — nothing here syncs"
+          action={<button type="button" className="btn-secondary btn-sm" onClick={async () => { await removeDemo(); toast('Demo removed'); }}><Trash2 className="size-4" />Leave demo</button>}>
+          The demo school is sample data on this device only. Sign out (or leave the demo) to return to your own school — your real data is not changed.
+        </Banner>
+      ) : null}
 
       {tab === 'status' ? (
         <div className="space-y-4">
