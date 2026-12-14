@@ -152,7 +152,7 @@ export async function syncNow({ force = false } = {}) {
         pendingByTable[table] = new Set(records.map((r) => r.id));
       }
 
-      const stats = { applied: 0, keptLocal: 0, conflicts: 0 };
+      const stats = { applied: 0, keptLocal: 0, conflicts: 0, rejected: 0 };
       let pushedCount = 0;
       let serverTime = null;
       let subscription = null;
@@ -165,6 +165,20 @@ export async function syncNow({ force = false } = {}) {
         stats.applied += pageStats.applied;
         stats.keptLocal += pageStats.keptLocal;
         stats.conflicts += pageStats.conflicts;
+        // Records the server refused (out of scope, or a newer server copy won): show them in
+        // the conflict log so nothing disappears silently. An 'older' rejection is the same
+        // event as the matching entry in res.conflicts, so only log the other reasons here.
+        for (const r of res.rejected || []) {
+          if (r.reason === 'older') continue;
+          stats.rejected += 1;
+          await db.conflicts.add({
+            table: r.table, record_id: r.id || '', winner: 'remote',
+            local: null, remote: null, resolved_at: nowISO(),
+            note: r.reason === 'not_allowed'
+              ? 'The server did not accept this change because this account is not allowed to make it (e.g. a class or subject outside your scope). The server copy was kept.'
+              : 'The server did not accept this change because the record was not valid. The server copy was kept.',
+          });
+        }
         // Log server-side rejections where the server copy won.
         for (const c of res.conflicts || []) {
           await db.conflicts.add({
@@ -228,6 +242,7 @@ export async function syncNow({ force = false } = {}) {
         applied: stats.applied,
         keptLocal: stats.keptLocal,
         conflicts: stats.conflicts,
+        rejected: stats.rejected,
         cursor,
         serverTime,
       };

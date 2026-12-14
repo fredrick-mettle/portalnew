@@ -52,7 +52,7 @@ export default function SyncPage() {
     const res = await syncNow({ force: true });
     setLastResult(res);
     setSyncing(false);
-    if (res.ok) toast(`Sync complete · ${res.pushed} sent, ${res.applied} received${res.conflicts ? `, ${res.conflicts} conflict${res.conflicts === 1 ? '' : 's'}` : ''}`);
+    if (res.ok) toast(`Sync complete · ${res.pushed} sent, ${res.applied} received${res.conflicts ? `, ${res.conflicts} conflict${res.conflicts === 1 ? '' : 's'}` : ''}${res.rejected ? `, ${res.rejected} not accepted` : ''}`);
     else toast(res.error || 'Sync failed', 'error');
   }
 
@@ -79,7 +79,7 @@ export default function SyncPage() {
 
           {lastResult?.ok ? (
             <Banner tone="success" icon={CheckCircle2} title="Last sync succeeded">
-              Sent {lastResult.pushed} record{lastResult.pushed === 1 ? '' : 's'}, received {lastResult.applied} update{lastResult.applied === 1 ? '' : 's'}{lastResult.conflicts ? `, resolved ${lastResult.conflicts} conflict${lastResult.conflicts === 1 ? '' : 's'}` : ''}.
+              Sent {lastResult.pushed} record{lastResult.pushed === 1 ? '' : 's'}, received {lastResult.applied} update{lastResult.applied === 1 ? '' : 's'}{lastResult.conflicts ? `, resolved ${lastResult.conflicts} conflict${lastResult.conflicts === 1 ? '' : 's'}` : ''}{lastResult.rejected ? `, ${lastResult.rejected} change${lastResult.rejected === 1 ? ' was' : 's were'} not accepted by the server (see the conflict log)` : ''}.
             </Banner>
           ) : null}
           {(() => {

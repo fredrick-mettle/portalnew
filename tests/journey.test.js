@@ -252,6 +252,9 @@ describe('Device B — class teacher signs in on a fresh phone', () => {
     await repo.create('scoreEntries', schoolId, { term_id: termId, class_id: classB2.id, subject_id: eng.id, student_id: s4.id, class_score: 10, exam_score: 10, class_max: 100, exam_max: 100 });
     const res = await engine.syncNow({ force: true });
     expect(res.ok).toBe(true);
+    expect(res.rejected).toBe(1);
+    const logged = await db.conflicts.toArray();
+    expect(logged.some((c) => c.table === 'scoreEntries' && /not allowed/i.test(c.note))).toBe(true);
     const adminCheck = await apiMod.api('/sync', { method: 'POST', token: adminToken, body: { device_id: 'check', since: 0, changes: {} } });
     const all = adminCheck.tables.scoreEntries || [];
     expect(all.some((r) => r.class_id === classB2.id)).toBe(false);
