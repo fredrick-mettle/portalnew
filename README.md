@@ -33,7 +33,7 @@ Environment variables (see `.env.example`):
 | `PORT` | `3001` | API port |
 | `DB_FILE` | `server/data/schoolportal.db` | SQLite database file |
 | `SUPERADMIN_PASSWORD` | random (printed once at first start) | Password for the `superadmin` account created on first run |
-| `DATABASE_URL` | unset | Postgres connection string. When set the API uses Postgres (Supabase) instead of the SQLite file — this is how the Vercel function stores data. Use Supabase's shared pooler, transaction mode (`aws-0-<region>.pooler.supabase.com:6543`, user `postgres.<ref>`). |
+| `DATABASE_URL` | unset | Postgres connection string. When set the API uses Postgres (Supabase) instead of the SQLite file — this is how the Vercel function stores data. Use Supabase's shared pooler, transaction mode (`aws-<N>-<region>.pooler.supabase.com:6543`, user `postgres.<ref>`); copy the exact host from the Supabase Connect dialog — `<N>` is the project's cluster and cannot be guessed (a wrong `N` gives `tenant/user ... not found`). |
 
 First start creates the database and the Super Admin account. Sign in as `superadmin` at the login screen (or register a new school from there — the first user of a school is its **School Admin**).
 
@@ -81,7 +81,10 @@ tests/         vitest suites for the calculations, sync merge/scope, backup, res
   plus no-cache headers for the service worker and manifest.
 - The function runs the same Express API as `npm run server`, but stores data in **Supabase Postgres**:
   - Vercel project env var `DATABASE_URL` = Supabase shared pooler, transaction mode:
-    `postgresql://postgres.<project-ref>:<db-password>@aws-0-eu-west-1.pooler.supabase.com:6543/postgres`
+    `postgresql://postgres.<project-ref>:<db-password>@aws-<N>-<region>.pooler.supabase.com:6543/postgres`
+    (find the host in Supabase → Connect → Transaction pooler; for the live project it is `aws-1-eu-west-1.pooler.supabase.com`)
+  - Check a deployment: open `https://<your-app>/api/health` in a browser — it shows the storage backend and a
+    "Run the write test" link (`?deep=1`) that writes, reads back and deletes a throwaway record.
   - Vercel project env var `SUPERADMIN_PASSWORD` = password for the built-in `superadmin` account
     (created on the first API request; change it after first sign-in).
   - The tables (`records`, `sessions`, `subscriptions`, `subscription_payments`, `server_meta`) are created
