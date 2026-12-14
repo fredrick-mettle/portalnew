@@ -57,6 +57,7 @@ npm test             # vitest: 15 files, 228 tests — calc units, API end-to-en
 - **Languages & theme** — English, Twi, Ga, Ewe; light/dark/system (Settings → Language & appearance).
 - **Demo school** — “Try a demo school” on the login screen loads a finished sample school (2 classes, 12 students, 54 Term 1 scores, comments, 3 days of attendance, fee structures, payments, templates and a timetable) kept on this device only — it never enters the outbox or syncs. Demo logins all use the password `demo123` (`demo_admin`, `demo_head`, `demo_teacher1`, `demo_teacher2`, `demo_accountant`). Leave the demo on Sync & Backup or by signing out.
 - **Onboarding guide** — Guide (sidebar / More) walks through setup, students, scores, report cards, attendance, fees, messages, timetable, analytics, sync/backup, staff and phone use, with a link to every page.
+- **Student import** — Students → Import takes an `.xlsx` spreadsheet directly (CSV and pasted rows work too), with a downloadable Excel template (`public/students-import-template.xlsx`) whose columns are Full Name, Index Number, Gender, Date of Birth, Guardian Name, Guardian Phone, Class. Dates and phone numbers are normalized, duplicate names/index numbers are skipped, and missing classes can be created during import.
 - **Reset this device** — Sync & Backup can erase everything stored on a device (records, queued changes, conflict log, saved logins) so old data is never pushed to the database; offered behind a confirmation on the status tab and from the "sign in again to resume syncing" card. The server and other devices are not affected — the device signs in again afterwards and pulls the school's data back down (`resetLocalDevice` in `src/db/repo.js`).
 
 ## Roles
@@ -107,7 +108,6 @@ the same API code runs in both places.
 
 ## Notes / limits
 
-- Excel import accepts CSV files and pasted spreadsheet rows (not `.xlsx`).
 - Parent messages open WhatsApp (`wa.me`) or the phone's SMS app via links — no gateway is bundled.
 - Subscription payment is manual MoMo reconciliation in the Super Admin panel (no payment gateway).
 - Print/PDF uses the browser's print dialog ("Save as PDF").

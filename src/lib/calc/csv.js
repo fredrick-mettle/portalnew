@@ -33,15 +33,55 @@ export function parseCSV(text) {
 
 /** Parse CSV with a header row into { headers, rows: [{header: value}] }. */
 export function parseCSVObjects(text) {
-  const rows = parseCSV(text);
+  return sheetGridToObjects(parseCSV(text));
+}
+
+/**
+ * Convert a 2D grid (an Excel sheet or parsed CSV) into { headers, rows: [{header: value}] }.
+ * Spreadsheet date cells become 'YYYY-MM-DD' strings (formatted in UTC — how spreadsheet
+ * readers interpret date serials, so a date never shifts a day in any timezone); numbers and
+ * booleans become strings; fully empty rows are skipped.
+ */
+export function sheetGridToObjects(grid) {
+  const fmt = (v) => {
+    if (v === null || v === undefined) return '';
+    if (v instanceof Date) {
+      return `${v.getUTCFullYear()}-${String(v.getUTCMonth() + 1).padStart(2, '0')}-${String(v.getUTCDate()).padStart(2, '0')}`;
+    }
+    return String(v).trim();
+  };
+  const rows = (grid || [])
+    .map((r) => (Array.isArray(r) ? r.map(fmt) : []))
+    .filter((r) => r.some((c) => c !== ''));
   if (rows.length === 0) return { headers: [], rows: [] };
   const headers = rows[0].map((h) => h.trim());
   const objects = rows.slice(1).map((r) => {
     const obj = {};
-    headers.forEach((h, i) => { obj[h] = (r[i] ?? '').trim(); });
+    headers.forEach((h, i) => { obj[h] = r[i] ?? ''; });
     return obj;
   });
   return { headers, rows: objects };
+}
+
+const STUDENT_HEADER_KEYS = () => new Set(Object.values(FIELD_ALIASES).flat());
+
+/**
+ * Pick the sheet that looks most like a student list from an .xlsx workbook
+ * (array of { sheet, data } as read-excel-file returns). Falls back to the first
+ * non-empty sheet, so a one-sheet workbook always works.
+ */
+export function pickStudentSheet(sheets) {
+  const studentKeys = STUDENT_HEADER_KEYS();
+  let best = null;
+  let bestScore = 0;
+  for (const entry of sheets || []) {
+    const grid = entry?.data || [];
+    if (!grid.length) continue;
+    const headers = grid[0].map((h) => normalizeHeader(h));
+    const score = headers.filter((h) => studentKeys.has(h)).length;
+    if (score > bestScore) { best = grid; bestScore = score; }
+  }
+  return best || (sheets || []).find((e) => (e?.data || []).length)?.data || [];
 }
 
 export function toCSV(rows, headers) {
