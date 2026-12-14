@@ -5,7 +5,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPgStore } from './storePg.js';
-import { createSqliteStore } from './storeSqlite.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const dataDir = process.env.DATA_DIR || path.join(here, 'data');
@@ -20,7 +19,9 @@ async function createStore() {
     await store.init();
     return store;
   }
-  // SQLite file — used by `npm run server` and the tests.
+  // SQLite file — used by `npm run server` and the tests. Imported lazily so the
+  // Vercel function (Postgres only) never loads node:sqlite.
+  const { createSqliteStore } = await import('./storeSqlite.js');
   return createSqliteStore({ file: dbFile });
 }
 

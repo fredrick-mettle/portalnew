@@ -43,14 +43,39 @@ export function normalizeUrl(req) {
   req.url = path + (qs ? `?${qs}` : '');
 }
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function sendStartupError(req, res, err) {
+  const message = err && err.message ? err.message : String(err);
+  const details = {
+    code: err && err.code ? err.code : undefined,
+    hasDatabaseUrl: Boolean(process.env.DATABASE_URL),
+    node: process.version,
+  };
+  if (String(req.headers.accept || '').includes('text/html')) {
+    res.statusCode = 500;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(`<!doctype html><html><head><meta charset="utf-8"><title>SchoolPortal API — startup error</title></head><body style="font:15px/1.5 system-ui;max-width:44rem;margin:2rem auto;padding:0 1rem">
+<h1 style="color:#b91c1c">SchoolPortal API — startup error</h1>
+<p><code>${escapeHtml(message)}</code></p>
+<p>DATABASE_URL: ${details.hasDatabaseUrl ? 'set' : 'not set'} · Node ${escapeHtml(details.node)}${details.code ? ` · code ${escapeHtml(details.code)}` : ''}</p>
+<p><a href="/">Open the app</a></p></body></html>`);
+    return;
+  }
+  res.statusCode = 500;
+  res.setHeader('Content-Type', 'application/json');
+  res.end(JSON.stringify({ error: 'The server is not ready. Check DATABASE_URL.', detail: message, ...details }));
+}
+
 export default async function handler(req, res) {
   try {
     await ensureReady();
   } catch (err) {
     console.error('[SchoolPortal] start-up failed:', err);
-    res.statusCode = 500;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ error: 'The server is not ready. Check DATABASE_URL.' }));
+    normalizeUrl(req);
+    sendStartupError(req, res, err);
     return;
   }
   normalizeUrl(req);

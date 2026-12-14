@@ -5,14 +5,51 @@ import { authRouter } from './routes/auth.js';
 import { syncRouter } from './routes/sync.js';
 import { subscriptionRouter, adminRouter } from './routes/subscription.js';
 import { attachUser } from './middleware.js';
+import { getStore } from './db.js';
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function healthPage(info) {
+  const rows = info.lines.map((l) => `<li><code>${escapeHtml(l)}</code></li>`).join('');
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SchoolPortal API status</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;margin:2rem auto;max-width:44rem;padding:0 1rem;color:#18181b}h1{font-size:1.3rem}
+.ok{color:#155035}.bad{color:#b91c1c}code{background:#f4f4f5;padding:2px 6px;border-radius:4px;word-break:break-word}</style></head><body>
+<h1>SchoolPortal API — <span class="${info.ok ? 'ok' : 'bad'}">${info.ok ? 'OK' : 'ERROR'}</span></h1>
+<ul>${rows}</ul><p><a href="/">Open the app</a></p></body></html>`;
+}
+
+async function checkHealth() {
+  const lines = [];
+  let ok = true;
+  lines.push(`Time: ${new Date().toISOString()}`);
+  lines.push(`Node: ${process.version}`);
+  lines.push(`DATABASE_URL: ${process.env.DATABASE_URL ? 'set' : 'not set (using local SQLite)'}`);
+  lines.push(`SUPERADMIN_PASSWORD: ${process.env.SUPERADMIN_PASSWORD ? 'set' : 'not set (random password on first run)'}`);
+  try {
+    const store = await getStore();
+    const seq = await store.currentSeq();
+    lines.push(`Storage: ${process.env.DATABASE_URL ? 'Postgres (Supabase)' : 'SQLite file'} — reachable (seq ${seq})`);
+  } catch (err) {
+    ok = false;
+    lines.push(`Storage check failed: ${err && err.message ? err.message : String(err)}`);
+  }
+  return { ok, lines };
+}
 
 export function createApiApp() {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '4mb' }));
 
-  app.get('/api/health', (req, res) => {
-    res.json({ ok: true, name: 'SchoolPortal API', time: new Date().toISOString() });
+  app.get('/api/health', (req, res, next) => {
+    // The app pings this as JSON; a browser (Accept: text/html) gets a status page
+    // that also checks the storage backend, which makes deployment checks easy.
+    if (!String(req.headers.accept || '').includes('text/html')) {
+      return res.json({ ok: true, name: 'SchoolPortal API', time: new Date().toISOString() });
+    }
+    return checkHealth().then((info) => res.status(200).type('html').send(healthPage(info))).catch(next);
   });
 
   app.use('/api', attachUser);
