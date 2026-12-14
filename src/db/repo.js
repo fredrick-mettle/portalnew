@@ -33,6 +33,11 @@ export async function setMeta(key, value) {
 }
 
 let cachedDeviceId = null;
+/** Test helper: forget the cached device id (used when a test simulates another device). */
+export function resetDeviceIdCache() {
+  cachedDeviceId = null;
+}
+
 export async function getDeviceId() {
   if (cachedDeviceId) return cachedDeviceId;
   let id = await getMeta('device_id');
