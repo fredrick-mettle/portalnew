@@ -1,0 +1,97 @@
+import { lazy, Suspense, useContext } from 'react';
+import { Routes, Route, Navigate } from 'react-router-dom';
+import { AppContext, useAppState } from './ui/context.js';
+import Layout, { MorePage } from './layout/Layout.jsx';
+import LoginPage from './pages/LoginPage.jsx';
+import { Spinner, Toaster } from './ui/kit.jsx';
+import { useT } from './ui/usePrefs.js';
+
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+const SetupWizard = lazy(() => import('./pages/SetupWizard.jsx'));
+const Students = lazy(() => import('./pages/Students.jsx'));
+const Results = lazy(() => import('./pages/Results.jsx'));
+const Reports = lazy(() => import('./pages/Reports.jsx'));
+const Attendance = lazy(() => import('./pages/Attendance.jsx'));
+const Fees = lazy(() => import('./pages/Fees.jsx'));
+const Messages = lazy(() => import('./pages/Messages.jsx'));
+const Timetable = lazy(() => import('./pages/Timetable.jsx'));
+const Analytics = lazy(() => import('./pages/Analytics.jsx'));
+const SyncPage = lazy(() => import('./pages/SyncPage.jsx'));
+const SettingsPage = lazy(() => import('./pages/Settings.jsx'));
+const SuperAdmin = lazy(() => import('./pages/SuperAdmin.jsx'));
+
+function FullScreenLoader() {
+  return (
+    <div className="flex min-h-dvh items-center justify-center bg-cream-100 dark:bg-zinc-950">
+      <div className="flex flex-col items-center gap-3 text-brand-800 dark:text-brand-200">
+        <Spinner className="size-7" />
+        <span className="text-sm font-medium">Loading…</span>
+      </div>
+    </div>
+  );
+}
+
+function Guard({ roles, children }) {
+  const ctx = useAppContext();
+  if (roles && !roles.includes(ctx.role)) return <Navigate to="/" replace />;
+  return children;
+}
+
+function useAppContext() { return useContext(AppContext); }
+
+function AppRoutes() {
+  const ctx = useAppContext();
+  const { t } = useT();
+  if (!ctx.ready) return <FullScreenLoader />;
+  if (!ctx.user) return <LoginPage />;
+
+  const role = ctx.role;
+
+  // Super admin only gets the platform panel.
+  if (role === 'super_admin') {
+    return (
+      <Suspense fallback={<FullScreenLoader />}>
+        <Routes>
+          <Route element={<Layout />}>
+            <Route path="/superadmin" element={<SuperAdmin />} />
+            <Route path="*" element={<Navigate to="/superadmin" replace />} />
+          </Route>
+        </Routes>
+      </Suspense>
+    );
+  }
+
+  return (
+    <Suspense fallback={<FullScreenLoader />}>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route index element={<Dashboard />} />
+          <Route path="/setup" element={<Guard roles={['school_admin', 'headteacher']}><SetupWizard /></Guard>} />
+          <Route path="/students" element={<Students />} />
+          <Route path="/results" element={<Guard roles={['school_admin', 'headteacher', 'class_teacher', 'subject_teacher']}><Results /></Guard>} />
+          <Route path="/reports" element={<Guard roles={['school_admin', 'headteacher', 'class_teacher']}><Reports /></Guard>} />
+          <Route path="/attendance" element={<Guard roles={['school_admin', 'headteacher', 'class_teacher']}><Attendance /></Guard>} />
+          <Route path="/fees" element={<Guard roles={['school_admin', 'headteacher', 'accountant']}><Fees /></Guard>} />
+          <Route path="/messages" element={<Guard roles={['school_admin', 'headteacher', 'class_teacher', 'accountant']}><Messages /></Guard>} />
+          <Route path="/timetable" element={<Guard roles={['school_admin', 'headteacher', 'class_teacher', 'subject_teacher']}><Timetable /></Guard>} />
+          <Route path="/analytics" element={<Guard roles={['school_admin', 'headteacher', 'accountant']}><Analytics /></Guard>} />
+          <Route path="/sync" element={<SyncPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/more" element={<MorePage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </Suspense>
+  );
+}
+
+export default function App() {
+  const state = useAppState();
+  const key = state.user ? `${state.user.id}:${state.role}` : 'guest';
+  return (
+    <AppContext.Provider value={state}>
+      <AppRoutes key={key} />
+      <Toaster />
+    </AppContext.Provider>
+  );
+}

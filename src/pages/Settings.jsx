@@ -1,0 +1,683 @@
+// Settings: school profile, staff & roles, years/terms/classes/subjects,
+// grading & weights, language & appearance, report card default next-term dates.
+import { useEffect, useMemo, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import {
+  Settings as SettingsIcon, School, Users, CalendarRange, SlidersHorizontal, Palette, Plus, Trash2, Upload, Pencil,
+  UserPlus, KeyRound, BookOpen, Check,
+} from 'lucide-react';
+import { useApp } from '../ui/context.js';
+import {
+  PageHeader, Card, CardHeader, Field, Input, Select, Chip, Spinner, Banner, Tabs,
+  Modal, Switch, toast, cx,
+} from '../ui/kit.jsx';
+import { useRows, currentYear, yearClasses, yearTerms, sortedBy } from '../db/useLive.js';
+import { db } from '../db/db.js';
+import { update, softDelete, saveSetting, getSetting, update as repoUpdate } from '../db/repo.js';
+import {
+  createYear, setCurrentYear, createClass, createSubject, offerSubjects, assignTeacher, saveWeights, saveGradeScale,
+  updateSchoolProfile, createStaff, updateStaff, setStaffPassword, deactivateStaff, reactivateStaff, saveSetupDefaults,
+} from '../db/school.js';
+import { LEVELS } from '../../shared/constants.js';
+import { validateScale, isValidWeights, round2 } from '../lib/calc/grading.js';
+import { resizeImageFile } from '../lib/image.js';
+import { LANGUAGES } from '../i18n/translations.js';
+import { useT, setPrefs, isDark } from '../ui/usePrefs.js';
+import { useGradingConfig } from './Results.jsx';
+import { DEFAULT_SCORE_WEIGHTS, DEFAULT_GRADE_SCALE } from '../../shared/constants.js';
+import { ROLE_LABELS } from '../../shared/constants.js';
+import { hashPassword, verifyPassword } from '../../shared/password.js';
+import { getSession } from '../sync/engine.js';
+import { api } from '../sync/api.js';
+
+export default function SettingsPage() {
+  const { school, user, role, canWrite, online, isAdminLike } = useApp();
+  const [tab, setTab] = useState(queryTab() || 'profile');
+  const isSchoolAdmin = role === 'school_admin';
+  const canEditSchool = isAdminLike && canWrite;
+
+  const tabs = [
+    { id: 'profile', label: 'School profile', icon: School },
+    ...(isSchoolAdmin ? [{ id: 'staff', label: 'Staff', icon: Users }] : []),
+    { id: 'academic', label: 'Years, terms & classes', icon: CalendarRange },
+    ...(canEditSchool ? [{ id: 'grading', label: 'Grading & weights', icon: SlidersHorizontal }] : []),
+    { id: 'preferences', label: 'Language & appearance', icon: Palette },
+    { id: 'account', label: 'My account', icon: KeyRound },
+  ];
+
+  if (!school) return null;
+
+  return (
+    <div>
+      <PageHeader title="Settings" icon={SettingsIcon} subtitle="School details, staff, academic structure, grading, language and appearance." />
+      <Tabs className="mb-4" value={tab} onChange={(v) => { setTab(v); history.replaceState(null, '', `?tab=${v}`); }} tabs={tabs} />
+      {tab === 'profile' ? <ProfileTab school={school} canEdit={canEditSchool} /> : null}
+      {tab === 'staff' && isSchoolAdmin ? <StaffTab school={school} me={user} /> : null}
+      {tab === 'academic' ? <AcademicTab school={school} canEdit={canEditSchool} role={role} me={user} /> : null}
+      {tab === 'grading' && canEditSchool ? <GradingTab schoolId={school.id} /> : null}
+      {tab === 'preferences' ? <PreferencesTab /> : null}
+      {tab === 'account' ? <AccountTab user={user} /> : null}
+    </div>
+  );
+}
+
+function queryTab() {
+  if (typeof window === 'undefined') return null;
+  return new URLSearchParams(window.location.search).get('tab');
+}
+
+// ---------- Profile ----------
+
+function ProfileTab({ school, canEdit }) {
+  const [form, setForm] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    setForm({
+      name: school.name || '', motto: school.motto || '', address: school.address || '', phone: school.phone || '',
+      email: school.email || '', headteacher_name: school.headteacher_name || school.headmaster_name || '', logo: school.logo || null,
+    });
+  }, [school.id, school.updated_at]);
+
+  async function save(e) {
+    e.preventDefault();
+    if (!form.name.trim()) { setError('School name is required.'); return; }
+    setSaving(true); setError('');
+    try {
+      await updateSchoolProfile(school, { ...form, name: form.name.trim() });
+      toast('School profile saved');
+    } catch (err) { setError(err.message || 'Could not save.'); }
+    finally { setSaving(false); }
+  }
+
+  return (
+    <Card className="p-5">
+      <form onSubmit={save} className="space-y-4">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+          <div className="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-zinc-300 bg-cream-100 dark:border-zinc-700 dark:bg-zinc-800">
+            {form.logo ? <img src={form.logo} alt="School logo" className="size-full object-cover" /> : <School className="size-8 text-zinc-400" />}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <label className={cx('btn-secondary btn-sm', !canEdit && 'pointer-events-none opacity-50')}>
+              <Upload className="size-4" />Upload logo
+              <input type="file" accept="image/*" disabled={!canEdit} className="hidden" onChange={async (e) => {
+                const file = e.target.files?.[0]; if (!file) return;
+                try { const logo = await resizeImageFile(file, { max: 256, quality: 0.85 }); setForm((f) => ({ ...f, logo })); }
+                catch (err) { setError(err.message); }
+              }} />
+            </label>
+            {form.logo && canEdit ? <button type="button" className="btn-ghost btn-sm" onClick={() => setForm((f) => ({ ...f, logo: null }))}>Remove</button> : null}
+            <p className="w-full text-xs text-zinc-500">Shown on report cards, receipts and the dashboard.</p>
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="School name" required className="sm:col-span-2"><Input value={form.name} disabled={!canEdit} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} /></Field>
+          <Field label="Motto"><Input value={form.motto} disabled={!canEdit} onChange={(e) => setForm((f) => ({ ...f, motto: e.target.value }))} /></Field>
+          <Field label="Headteacher's name"><Input value={form.headteacher_name} disabled={!canEdit} onChange={(e) => setForm((f) => ({ ...f, headteacher_name: e.target.value }))} /></Field>
+          <Field label="Phone"><Input type="tel" value={form.phone} disabled={!canEdit} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} /></Field>
+          <Field label="Email"><Input type="email" value={form.email} disabled={!canEdit} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} /></Field>
+          <Field label="Address" className="sm:col-span-2"><Input value={form.address} disabled={!canEdit} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} /></Field>
+        </div>
+        {error ? <Banner tone="danger">{error}</Banner> : null}
+        {canEdit ? <div className="flex justify-end"><button type="submit" className="btn-primary" disabled={saving}>{saving ? <Spinner /> : null}Save profile</button></div> : <p className="text-xs text-zinc-500">Only school admins and headteachers can edit the school profile.</p>}
+      </form>
+    </Card>
+  );
+}
+
+// ---------- Staff ----------
+
+function StaffTab({ school, me }) {
+  const staff = useLiveQuery(async () => {
+    const rows = await db.users.where('school_id').equals(school.id).toArray();
+    return rows.filter((u) => !u.deleted_at).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  }, [school.id]);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [pwUser, setPwUser] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const roleOptions = ['school_admin', 'headteacher', 'class_teacher', 'subject_teacher', 'accountant'];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">{staff?.length || 0} staff account{staff?.length === 1 ? '' : 's'} · teachers only see their own classes and subjects</p>
+        <button type="button" className="btn-primary" onClick={() => setAdding(true)}><UserPlus className="size-4" />Add staff</button>
+      </div>
+      <Card className="overflow-hidden">
+        {!staff ? <div className="p-8 text-center"><Spinner /></div> : (
+          <ul className="divide-y divide-cream-300/80 dark:divide-zinc-800">
+            {staff.map((u) => (
+              <li key={u.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <span className="flex size-10 items-center justify-center rounded-xl bg-brand-100 text-sm font-bold text-brand-800 dark:bg-brand-500/20 dark:text-brand-200">{String(u.name || '?').split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase()}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-1.5 text-sm font-semibold text-zinc-800 dark:text-zinc-100">{u.name}{u.id === me.id ? <Chip tone="green">You</Chip> : null}{u.active === false ? <Chip tone="red">Disabled</Chip> : null}</p>
+                  <p className="text-xs text-zinc-500">@{u.username} · {ROLE_LABELS[u.role] || u.role}{u.phone ? ` · ${u.phone}` : ''}</p>
+                </div>
+                {u.id !== me.id ? (
+                  <div className="flex gap-1">
+                    <button type="button" className="btn-ghost btn-sm" onClick={() => setEditing(u)}><Pencil className="size-3.5" />Edit</button>
+                    <button type="button" className="btn-ghost btn-sm" onClick={() => setPwUser(u)}><KeyRound className="size-3.5" />Password</button>
+                    {u.active === false
+                      ? <button type="button" className="btn-ghost btn-sm" onClick={async () => { await reactivateStaff(u.id); toast('Staff re-enabled'); }}>Enable</button>
+                      : <button type="button" className="btn-ghost btn-sm text-red-600" onClick={async () => { await deactivateStaff(u.id); toast('Staff disabled'); }}>Disable</button>}
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      {adding ? <StaffModal school={school} onClose={() => setAdding(false)} /> : null}
+      {editing ? <EditStaffModal staff={editing} onClose={() => setEditing(null)} /> : null}
+      {pwUser ? <PasswordModal staff={pwUser} onClose={() => setPwUser(null)} /> : null}
+      <p className="text-xs leading-relaxed text-zinc-500">
+        A new staff member signs in on any device that has synced with their username and the password you set. Ask them to change it from Settings → My account after first sign-in.
+      </p>
+    </div>
+  );
+}
+
+function StaffModal({ school, onClose }) {
+  const [form, setForm] = useState({ name: '', username: '', phone: '', password: '', role: 'class_teacher' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit(e) {
+    e.preventDefault(); setError(''); setBusy(true);
+    try {
+      await createStaff(school.id, { ...form, name: form.name.trim(), username: form.username.trim(), password: form.password });
+      toast('Staff account created'); onClose();
+    } catch (err) { setError(err.message || 'Could not create account'); }
+    finally { setBusy(false); }
+  }
+  return (
+    <Modal open onClose={onClose} title="Add staff" subtitle="They can sign in right away with this username and password.">
+      <form onSubmit={submit} className="space-y-3">
+        {error ? <Banner tone="danger">{error}</Banner> : null}
+        <Field label="Full name" required><Input autoFocus value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. Ama Darko" required /></Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Username" required hint="Lowercase, no spaces"><Input autoCapitalize="none" value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))} placeholder="e.g. amadarko" required /></Field>
+          <Field label="Temporary password" required hint="At least 6 characters"><Input value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} placeholder="They can change it later" required minLength={6} /></Field>
+          <Field label="Role" required>
+            <Select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
+              <option value="class_teacher">Class Teacher — own class only</option>
+              <option value="subject_teacher">Subject Teacher — own subjects only</option>
+              <option value="headteacher">Headteacher</option>
+              <option value="accountant">Accountant — fees only</option>
+              <option value="school_admin">School Admin — everything</option>
+            </Select>
+          </Field>
+          <Field label="Phone" hint="Optional"><Input type="tel" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} /></Field>
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className="btn-primary" disabled={busy}>{busy ? <Spinner /> : null}Create account</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function EditStaffModal({ staff, onClose }) {
+  const [form, setForm] = useState({ name: staff.name || '', phone: staff.phone || '', role: staff.role });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function save(e) {
+    e.preventDefault(); setBusy(true); setError('');
+    try { await updateStaff(staff.id, { name: form.name.trim(), phone: form.phone.trim(), role: form.role }); toast('Staff updated'); onClose(); }
+    catch (err) { setError(err.message || 'Could not save'); } finally { setBusy(false); }
+  }
+  return (
+    <Modal open onClose={onClose} title={`Edit ${staff.name}`} size="sm"
+      footer={<><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button><button type="submit" form="edit-staff-form" className="btn-primary" disabled={busy}>{busy ? <Spinner /> : null}Save</button></>}>
+      <form id="edit-staff-form" onSubmit={save} className="space-y-3">
+        {error ? <Banner tone="danger">{error}</Banner> : null}
+        <Field label="Full name" required><Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required /></Field>
+        <Field label="Phone"><Input type="tel" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} /></Field>
+        <Field label="Role">
+          <Select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
+            {Object.entries(ROLE_LABELS).filter(([r]) => r !== 'super_admin').map(([r, label]) => <option key={r} value={r}>{label}</option>)}
+          </Select>
+        </Field>
+        <p className="text-xs text-zinc-500">Username cannot be changed: @{staff.username}</p>
+      </form>
+    </Modal>
+  );
+}
+
+function PasswordModal({ staff, onClose }) {
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function save(e) {
+    e.preventDefault(); setError('');
+    if (password.length < 6) { setError('Password must be at least 6 characters.'); return; }
+    setBusy(true);
+    try { await setStaffPassword(staff.id, password); toast(`Password reset for ${staff.name}`); onClose(); }
+    catch (err) { setError(err.message || 'Could not reset password'); } finally { setBusy(false); }
+  }
+  return (
+    <Modal open onClose={onClose} title={`Reset password`} subtitle={`${staff.name} · @${staff.username}`} size="sm"
+      footer={<><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button><button type="submit" form="pw-form" className="btn-primary" disabled={busy}>{busy ? <Spinner /> : null}Set password</button></>}>
+      <form id="pw-form" onSubmit={save} className="space-y-3">
+        {error ? <Banner tone="danger">{error}</Banner> : null}
+        <Field label="New temporary password" hint="Give it to them; they can change it in Settings → My account.">
+          <Input autoFocus value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 6 characters" minLength={6} required />
+        </Field>
+      </form>
+    </Modal>
+  );
+}
+
+// ---------- Academic structure ----------
+
+function AcademicTab({ school, canEdit, role, me }) {
+  const years = useRows('academicYears');
+  const terms = useRows('terms');
+  const classes = useRows('classes');
+  const subjects = useRows('subjects');
+  const classSubjects = useRows('classSubjects');
+  const assignments = useRows('teachingAssignments');
+  const staff = useLiveQuery(async () => (await db.users.where('school_id').equals(school.id).toArray()).filter((u) => !u.deleted_at && u.role !== 'super_admin'), [school.id]);
+  const current = currentYear(years);
+  const [selectedYearId, setSelectedYearId] = useState('');
+  useEffect(() => { if (!selectedYearId && current) setSelectedYearId(current.id); }, [current?.id, selectedYearId]);
+  const year = (years || []).find((y) => y.id === selectedYearId) || current;
+  const yearTermList = yearTerms(terms, year?.id);
+  const yearClassList = yearClasses(classes, year?.id);
+
+  const [newYear, setNewYear] = useState('');
+  const [newClass, setNewClass] = useState({ level: 'b1', name: '', classTeacherId: '' });
+  const [newSubject, setNewSubject] = useState({ name: '', shortName: '' });
+  const [manageClass, setManageClass] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const isClassTeacher = role === 'class_teacher';
+
+  return (
+    <div className="space-y-5">
+      <Card className="p-5">
+        <CardHeader className="!border-0 !px-0 !pb-4" title="Academic years" subtitle="Each year has Term 1, Term 2 and Term 3. Scores, fees and attendance belong to a term." />
+        <div className="flex flex-wrap gap-2">
+          {(years || []).map((y) => (
+            <button key={y.id} type="button" onClick={() => setSelectedYearId(y.id)}
+              className={cx('rounded-xl border px-3.5 py-2 text-sm font-semibold transition cursor-pointer', y.id === year?.id ? 'border-brand-500 bg-brand-50 text-brand-900 dark:border-brand-400 dark:bg-brand-500/10 dark:text-brand-200' : 'border-cream-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300')}>
+              {y.name}{y.is_current ? ' · current' : ''}
+            </button>
+          ))}
+        </div>
+        {canEdit ? (
+          <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-cream-300/80 pt-4 dark:border-zinc-800">
+            <Field label="Add a new year" className="w-44"><Input value={newYear} onChange={(e) => setNewYear(e.target.value)} placeholder="e.g. 2026/2027" /></Field>
+            <button type="button" className="btn-secondary" disabled={busy || !newYear.trim()} onClick={async () => {
+              setBusy(true);
+              try { const { year: created } = await createYear(school.id, { name: newYear.trim(), makeCurrent: true }); setSelectedYearId(created.id); setNewYear(''); toast(`${created.name} added with 3 terms`); }
+              catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
+            }}><Plus className="size-4" />Add year</button>
+            {year && !year.is_current ? <button type="button" className="btn-ghost" onClick={async () => { await setCurrentYear(school.id, year.id); toast(`${year.name} is now the current year`); }}>Make {year.name} current</button> : null}
+          </div>
+        ) : null}
+      </Card>
+
+      {year ? (
+        <>
+          <Card className="p-5">
+            <CardHeader className="!border-0 !px-0 !pb-3" title={`Terms · ${year.name}`} subtitle="Term dates show on report cards and help the dashboard find the current term." />
+            <div className="grid gap-3 sm:grid-cols-3">
+              {yearTermList.map((t) => <TermCard key={t.id} term={t} canEdit={canEdit} />)}
+            </div>
+          </Card>
+
+          <Card className="p-5">
+            <CardHeader className="!border-0 !px-0 !pb-4" title={`Classes · ${year.name}`} subtitle="Set the class teacher and the subjects offered in each class." />
+            <div className="grid gap-3 sm:grid-cols-2">
+              {yearClassList.map((c) => {
+                const offered = (classSubjects || []).filter((cs) => cs.class_id === c.id).length;
+                const teacher = (staff || []).find((u) => u.id === c.class_teacher_id);
+                const count = (assignments || []).filter((a) => !a.deleted_at && a.year_id === year.id && a.class_id === c.id && a.kind === 'subject').length;
+                return (
+                  <div key={c.id} className="rounded-2xl border border-cream-300 p-4 dark:border-zinc-800">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold text-zinc-800 dark:text-zinc-100">{c.name}</p>
+                      <Chip tone={teacher ? 'green' : 'gold'}>{teacher ? teacher.name : 'No class teacher'}</Chip>
+                    </div>
+                    <p className="mt-1 text-xs text-zinc-500">{offered} subject{offered === 1 ? '' : 's'} offered{count ? ` · ${count} subject teacher${count === 1 ? '' : 's'} assigned` : ''}</p>
+                    {canEdit || isClassTeacher ? (
+                      <div className="mt-2 flex gap-1">
+                        <button type="button" className="btn-secondary btn-sm" onClick={() => setManageClass(c)}><BookOpen className="size-3.5" />Subjects &amp; teachers</button>
+                        {canEdit ? <button type="button" className="btn-ghost btn-sm text-red-600" onClick={async () => { if (confirm(`Remove ${c.name} from ${year.name}? Scores stay saved.`)) { await softDelete('classes', c.id); toast('Class removed'); } }}><Trash2 className="size-3.5" /></button> : null}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+              {yearClassList.length === 0 ? <p className="text-sm text-zinc-500">No classes in {year.name} yet.</p> : null}
+            </div>
+            {canEdit ? (
+              <div className="mt-4 grid items-end gap-2 border-t border-cream-300/80 pt-4 sm:grid-cols-4 dark:border-zinc-800">
+                <Field label="Level"><Select value={newClass.level} onChange={(e) => setNewClass((f) => ({ ...f, level: e.target.value, name: LEVELS.find((l) => l.id === e.target.value)?.name || '' }))}>{LEVELS.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field>
+                <Field label="Class name" hint="Add A/B for streams"><Input value={newClass.name} onChange={(e) => setNewClass((f) => ({ ...f, name: e.target.value }))} placeholder={LEVELS.find((l) => l.id === newClass.level)?.name || 'Class name'} /></Field>
+                <Field label="Class teacher"><Select value={newClass.classTeacherId} onChange={(e) => setNewClass((f) => ({ ...f, classTeacherId: e.target.value }))}><option value="">— not assigned —</option>{(staff || []).filter((u) => u.role !== 'accountant').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></Field>
+                <button type="button" className="btn-secondary" onClick={async () => {
+                  const name = newClass.name.trim() || LEVELS.find((l) => l.id === newClass.level)?.name || 'Class';
+                  if (yearClassList.some((c) => c.name.toLowerCase() === name.toLowerCase())) { toast('A class with that name already exists', 'error'); return; }
+                  const created = await createClass(school.id, { yearId: year.id, level: newClass.level, name, classTeacherId: newClass.classTeacherId || null });
+                  if (newClass.classTeacherId) await assignTeacher(school.id, { yearId: year.id, teacherId: newClass.classTeacherId, classId: created.id, kind: 'class' });
+                  setNewClass({ level: newClass.level, name: '', classTeacherId: '' });
+                  toast(`${name} added`);
+                }}><Plus className="size-4" />Add class</button>
+              </div>
+            ) : null}
+          </Card>
+        </>
+      ) : null}
+
+      <Card className="p-5">
+        <CardHeader className="!border-0 !px-0 !pb-4" title="Subjects" subtitle="Subjects taught at the school. Offer them per class in the class settings above." />
+        <div className="flex flex-wrap gap-2">
+          {(subjects || []).map((s) => (
+            <span key={s.id} className="inline-flex items-center gap-1.5 rounded-full bg-cream-200 px-3 py-1.5 text-sm text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+              {s.name} <span className="text-xs text-zinc-400">{s.short_name}</span>
+              {canEdit ? <button type="button" className="rounded-full p-0.5 text-zinc-400 hover:bg-red-100 hover:text-red-600 cursor-pointer" onClick={async () => { await softDelete('subjects', s.id); toast('Subject removed'); }} aria-label={`Remove ${s.name}`}><Trash2 className="size-3.5" /></button> : null}
+            </span>
+          ))}
+        </div>
+        {canEdit ? (
+          <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-cream-300/80 pt-4 dark:border-zinc-800">
+            <Field label="New subject" className="w-56"><Input value={newSubject.name} onChange={(e) => setNewSubject((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. French" /></Field>
+            <Field label="Short name" className="w-28"><Input value={newSubject.shortName} onChange={(e) => setNewSubject((f) => ({ ...f, shortName: e.target.value }))} placeholder="FRE" /></Field>
+            <button type="button" className="btn-secondary" disabled={!newSubject.name.trim()} onClick={async () => {
+              if ((subjects || []).some((s) => s.name.toLowerCase() === newSubject.name.trim().toLowerCase())) { toast('That subject exists', 'error'); return; }
+              await createSubject(school.id, { name: newSubject.name.trim(), shortName: newSubject.shortName.trim().toUpperCase() });
+              setNewSubject({ name: '', shortName: '' }); toast('Subject added');
+            }}><Plus className="size-4" />Add subject</button>
+          </div>
+        ) : null}
+      </Card>
+
+      {manageClass && year ? (
+        <ClassManageModal school={school} year={year} klass={manageClass} subjects={subjects || []} classSubjects={classSubjects || []} staff={staff || []} assignments={assignments || []} canEdit={canEdit} onClose={() => setManageClass(null)} />
+      ) : null}
+    </div>
+  );
+}
+
+function TermCard({ term, canEdit }) {
+  const [form, setForm] = useState({ start_date: term.start_date || '', end_date: term.end_date || '', name: term.name || `Term ${term.number}` });
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (!dirty) setForm({ start_date: term.start_date || '', end_date: term.end_date || '', name: term.name || `Term ${term.number}` }); }, [term.updated_at]);
+  const set = (k) => (e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setDirty(true); };
+  async function save() { setBusy(true); try { await update('terms', term.id, form); setDirty(false); toast(`${form.name} saved`); } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); } }
+  return (
+    <div className="rounded-2xl border border-cream-300 p-4 dark:border-zinc-800">
+      <div className="mb-2 flex items-center justify-between">
+        <p className="font-semibold text-zinc-800 dark:text-zinc-100">{term.name}</p>
+        {term.locked ? <Chip tone="gold">Locked</Chip> : <Chip tone="green">Open</Chip>}
+      </div>
+      <div className="space-y-2">
+        <Field label="Start date"><Input type="date" value={form.start_date} disabled={!canEdit} onChange={set('start_date')} /></Field>
+        <Field label="End date"><Input type="date" value={form.end_date} disabled={!canEdit} onChange={set('end_date')} /></Field>
+      </div>
+      {canEdit ? <button type="button" className="btn-secondary btn-sm mt-3 w-full" disabled={!dirty || busy} onClick={save}>{busy ? <Spinner /> : null}{dirty ? 'Save dates' : 'Saved'}</button> : null}
+    </div>
+  );
+}
+
+function ClassManageModal({ school, year, klass, subjects, classSubjects, staff, assignments, canEdit, onClose }) {
+  const links = classSubjects.filter((cs) => cs.class_id === klass.id);
+  const offeredIds = new Set(links.map((cs) => cs.subject_id));
+  const classAssignments = assignments.filter((a) => !a.deleted_at && a.year_id === year.id && a.class_id === klass.id && a.kind === 'subject');
+  const subjectTeachers = staff.filter((u) => ['subject_teacher', 'class_teacher', 'headteacher', 'school_admin'].includes(u.role));
+  const [draft, setDraft] = useState({}); // `${subjectId}` -> teacherId
+  const [busy, setBusy] = useState(false);
+
+  async function toggleSubject(subjectId, on) {
+    if (on) await offerSubjects(school.id, klass.id, [subjectId]);
+    else {
+      const link = links.find((l) => l.subject_id === subjectId);
+      if (link) await softDelete('classSubjects', link.id);
+      const a = classAssignments.find((x) => x.subject_id === subjectId);
+      if (a) await softDelete('teachingAssignments', a.id);
+    }
+  }
+
+  async function assign(subjectId, teacherId) {
+    setDraft((d) => ({ ...d, [subjectId]: teacherId }));
+    const existing = classAssignments.filter((a) => a.subject_id === subjectId);
+    if (!teacherId) { for (const a of existing) await softDelete('teachingAssignments', a.id); return; }
+    if (existing.length) { await update('teachingAssignments', existing[0].id, { teacher_id: teacherId, deleted_at: null }); return; }
+    await assignTeacher(school.id, { yearId: year.id, teacherId, classId: klass.id, subjectId, kind: 'subject' });
+  }
+
+  return (
+    <Modal open onClose={onClose} title={`${klass.name} · subjects & teachers`} subtitle={`${year.name} · class teacher: ${staff.find((u) => u.id === klass.class_teacher_id)?.name || 'not assigned'}`} size="lg">
+      <div className="space-y-2">
+        {subjects.map((s) => {
+          const offered = offeredIds.has(s.id);
+          const a = classAssignments.find((x) => x.subject_id === s.id);
+          const value = draft[s.id] !== undefined ? draft[s.id] : (a?.teacher_id || '');
+          return (
+            <div key={s.id} className={cx('flex flex-wrap items-center gap-3 rounded-xl border px-3 py-2.5', offered ? 'border-brand-300 bg-brand-50/60 dark:border-brand-500/40 dark:bg-brand-500/10' : 'border-cream-300 dark:border-zinc-800')}>
+              <label className="flex min-w-36 flex-1 cursor-pointer items-center gap-2.5 text-sm font-medium text-zinc-800 dark:text-zinc-100">
+                <input type="checkbox" checked={offered} disabled={!canEdit} onChange={(e) => toggleSubject(s.id, e.target.checked)} className="size-4 accent-brand-700 dark:accent-brand-400" />
+                {s.name} <span className="text-xs font-normal text-zinc-400">{s.short_name}</span>
+              </label>
+              {offered ? (
+                <Select value={value} disabled={!canEdit} onChange={(e) => assign(s.id, e.target.value)} className="w-52 !py-1.5 text-sm">
+                  <option value="">— teacher: class teacher —</option>
+                  {subjectTeachers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                </Select>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-3 text-xs text-zinc-500">Subject teachers only see the classes and subjects they are assigned here. The class teacher sees every subject in their own class.</p>
+    </Modal>
+  );
+}
+
+// ---------- Grading & weights ----------
+
+function GradingTab({ schoolId }) {
+  const config = useGradingConfig(schoolId);
+  const [weights, setWeights] = useState({ class: 50, exam: 50 });
+  const [scale, setScale] = useState([]);
+  const [promotion, setPromotion] = useState(40);
+  const [periods, setPeriods] = useState(8);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!config) return;
+    if (!dirty) {
+      setWeights(config.weights); setScale(config.scale.map((b) => ({ ...b }))); setPromotion(config.promotionAverage); setPeriods(config.periodsPerDay);
+    }
+  }, [config, dirty]);
+
+  if (!config) return <Card className="p-6"><Spinner /></Card>;
+
+  async function save() {
+    if (!isValidWeights(weights)) { toast('Class and exam weights must add up to 100', 'error'); return; }
+    const errs = validateScale(scale);
+    if (errs.length) { toast(errs[0], 'error'); return; }
+    setBusy(true);
+    try {
+      await saveWeights(schoolId, weights);
+      await saveGradeScale(schoolId, scale.map((b, i) => ({ id: b.id || `g${i + 1}`, min: Number(b.min), max: Number(b.max), grade: String(b.grade), remark: String(b.remark || '') })));
+      await saveSetupDefaults(schoolId, { promotion_average: Number(promotion) || 40, periods_per_day: Number(periods) || 8 });
+      setDirty(false); toast('Grading settings saved');
+    } catch (err) { toast(err.message || 'Could not save', 'error'); }
+    finally { setBusy(false); }
+  }
+
+  const weightError = !isValidWeights(weights);
+  const scaleErrors = validateScale(scale);
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <Card className="p-5">
+        <CardHeader className="!border-0 !px-0 !pb-4" title="Score weights" subtitle="Default is 50% class work + 50% exam. Each subject total is out of 100." />
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Class work %">
+            <Input type="number" min="0" max="100" value={weights.class} onChange={(e) => { const c = Math.max(0, Math.min(100, Number(e.target.value) || 0)); setWeights({ class: c, exam: 100 - c }); setDirty(true); }} />
+          </Field>
+          <Field label="Exam %" error={weightError ? 'Must add up to 100' : ''}>
+            <Input type="number" min="0" max="100" value={weights.exam} onChange={(e) => { const x = Math.max(0, Math.min(100, Number(e.target.value) || 0)); setWeights({ exam: x, class: 100 - x }); setDirty(true); }} />
+          </Field>
+        </div>
+        <div className="mt-4 rounded-xl bg-cream-100 p-3 text-xs leading-relaxed text-zinc-600 dark:bg-zinc-800/60 dark:text-zinc-300">
+          Example: class score 60 and exam 80 with {weights.class}/{weights.exam} weighting = <strong>{round2((60 * weights.class) / 100 + (80 * weights.exam) / 100)}</strong>.
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <Field label="Promotion average %" hint="End-of-year average needed to be promoted">
+            <Input type="number" min="0" max="100" value={promotion} onChange={(e) => { setPromotion(e.target.value); setDirty(true); }} />
+          </Field>
+          <Field label="Periods per day" hint="Used by the timetable">
+            <Input type="number" min="4" max="12" value={periods} onChange={(e) => { setPeriods(e.target.value); setDirty(true); }} />
+          </Field>
+        </div>
+      </Card>
+
+      <Card className="p-5">
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Grading scale</h2>
+            <p className="text-[13px] text-zinc-500">Bands are matched by the lowest score (From %).</p>
+          </div>
+          <div className="flex gap-1.5">
+            <button type="button" className="btn-ghost btn-sm" onClick={() => { setScale(DEFAULT_GRADE_SCALE.map((b) => ({ ...b }))); setDirty(true); }}>Reset</button>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => { setScale((s) => [...s, { id: `g${Date.now()}`, min: 0, max: 0, grade: '', remark: '' }]); setDirty(true); }}><Plus className="size-4" />Band</button>
+          </div>
+        </div>
+        <div className="space-y-2">
+          {[...scale].sort((a, b) => Number(b.min) - Number(a.min)).map((b) => {
+            const setBand = (key) => (e) => { setScale((cur) => cur.map((x) => (x.id === b.id ? { ...x, [key]: e.target.value } : x))); setDirty(true); };
+            return (
+              <div key={b.id} className="flex items-center gap-2">
+                <div className="grid flex-1 grid-cols-4 gap-2">
+                  <Field label="From %"><Input type="number" value={b.min} onChange={setBand('min')} className="!py-1.5" /></Field>
+                  <Field label="To %"><Input type="number" value={b.max} onChange={setBand('max')} className="!py-1.5" /></Field>
+                  <Field label="Grade"><Input value={b.grade} onChange={setBand('grade')} className="!py-1.5" /></Field>
+                  <Field label="Remark"><Input value={b.remark} onChange={setBand('remark')} className="!py-1.5" /></Field>
+                </div>
+                <button type="button" className="mt-5 rounded-lg p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600 cursor-pointer" onClick={() => { setScale((cur) => cur.filter((x) => x.id !== b.id)); setDirty(true); }} aria-label="Remove band"><Trash2 className="size-4" /></button>
+              </div>
+            );
+          })}
+        </div>
+        {scaleErrors.length > 0 ? <p className="mt-3 text-xs font-medium text-red-600">{scaleErrors[0]}</p> : null}
+      </Card>
+
+      <div className="lg:col-span-2 flex justify-end">
+        <button type="button" className="btn-primary" onClick={save} disabled={!dirty || busy || weightError || scaleErrors.length > 0}>{busy ? <Spinner /> : <Check className="size-4" />}{dirty ? 'Save grading settings' : 'Saved'}</button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Preferences ----------
+
+function PreferencesTab() {
+  const { prefs } = useT();
+  const dark = isDark(prefs.theme);
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <Card className="p-5">
+        <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Language</h2>
+        <p className="mt-0.5 text-sm text-zinc-500">Menus and main labels are translated. Report card text you type stays as you enter it.</p>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          {LANGUAGES.map((l) => (
+            <button key={l.code} type="button" onClick={() => { setPrefs({ lang: l.code }); }} className={cx('rounded-xl border px-4 py-3 text-left text-sm font-semibold transition cursor-pointer', prefs.lang === l.code ? 'border-brand-500 bg-brand-50 text-brand-900 dark:border-brand-400 dark:bg-brand-500/10 dark:text-brand-200' : 'border-cream-300 text-zinc-600 hover:bg-cream-50 dark:border-zinc-700 dark:text-zinc-300')}>
+              {l.label}{prefs.lang === l.code ? ' ✓' : ''}
+              <span className="block text-xs font-normal text-zinc-400">{l.code === 'en' ? 'English' : l.code === 'tw' ? 'Asante Twi' : l.code === 'ga' ? 'Ga' : 'Ewe'}</span>
+            </button>
+          ))}
+        </div>
+      </Card>
+      <Card className="p-5">
+        <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Appearance</h2>
+        <p className="mt-0.5 text-sm text-zinc-500">Choose how the app looks. Saved on this device.</p>
+        <div className="mt-4 grid grid-cols-3 gap-2">
+          {[['light', 'Light'], ['dark', 'Dark'], ['system', 'Follow phone']].map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setPrefs({ theme: id })} className={cx('rounded-xl border px-3 py-3 text-sm font-semibold transition cursor-pointer', prefs.theme === id ? 'border-brand-500 bg-brand-50 text-brand-900 dark:border-brand-400 dark:bg-brand-500/10 dark:text-brand-200' : 'border-cream-300 text-zinc-600 hover:bg-cream-50 dark:border-zinc-700 dark:text-zinc-300')}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="mt-4 flex items-center justify-between rounded-xl bg-cream-100 px-3.5 py-3 dark:bg-zinc-800/60">
+          <span className="text-sm text-zinc-700 dark:text-zinc-200">Dark mode is {dark ? 'on' : 'off'}</span>
+          <Switch checked={prefs.theme === 'dark'} onChange={(v) => setPrefs({ theme: v ? 'dark' : 'light' })} label="Dark mode" />
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+// ---------- My account ----------
+
+function AccountTab({ user }) {
+  const { online } = useApp();
+  const [form, setForm] = useState({ current: '', next: '', confirm: '' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+
+  async function changePw(e) {
+    e.preventDefault();
+    setError(''); setDone('');
+    if (form.next.length < 6) { setError('New password must be at least 6 characters.'); return; }
+    if (form.next !== form.confirm) { setError('New passwords do not match.'); return; }
+    setBusy(true);
+    try {
+      // Verify against the local hash first (works offline), then update.
+      const local = await db.users.get(user.id);
+      const ok = await verifyPassword(form.current, local);
+      if (!ok) { setError('Current password is incorrect.'); return; }
+      if (online) {
+        // Online: the server changes the password and the new hash syncs to other devices.
+        const token = (await getSession())?.token;
+        if (token) {
+          try { await api('/auth/change-password', { method: 'POST', token, body: { current_password: form.current, new_password: form.next } }); }
+          catch (err) { if (err.status === 400 || err.status === 401) { setError(err.message); return; } /* network hiccup: fall back to local change */ }
+        }
+      }
+      const pw = await hashPassword(form.next);
+      await repoUpdate('users', user.id, { password_hash: pw.hash, password_salt: pw.salt, password_iterations: pw.iterations });
+      setForm({ current: '', next: '', confirm: '' });
+      setDone(online ? 'Password changed.' : 'Password changed on this device. It will sync to your other devices.');
+    } catch (err) { setError(err.message || 'Could not change password.'); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <Card className="p-5">
+        <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Your account</h2>
+        <dl className="mt-3 space-y-2 text-sm">
+          <div className="flex justify-between"><dt className="text-zinc-500">Name</dt><dd className="font-medium">{user.name}</dd></div>
+          <div className="flex justify-between"><dt className="text-zinc-500">Username</dt><dd className="font-medium">@{user.username}</dd></div>
+          <div className="flex justify-between"><dt className="text-zinc-500">Role</dt><dd className="font-medium">{ROLE_LABELS[user.role] || user.role}</dd></div>
+          <div className="flex justify-between"><dt className="text-zinc-500">Phone</dt><dd className="font-medium">{user.phone || '—'}</dd></div>
+        </dl>
+        <p className="mt-3 text-xs text-zinc-500">Ask the school admin to change your name or role.</p>
+      </Card>
+      <Card className="p-5">
+        <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Change password</h2>
+        <form onSubmit={changePw} className="mt-3 space-y-3">
+          {error ? <Banner tone="danger">{error}</Banner> : null}
+          {done ? <Banner tone="success">{done}</Banner> : null}
+          <Field label="Current password" required><Input type="password" value={form.current} onChange={(e) => setForm((f) => ({ ...f, current: e.target.value }))} autoComplete="current-password" required /></Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="New password" required hint="At least 6 characters"><Input type="password" value={form.next} onChange={(e) => setForm((f) => ({ ...f, next: e.target.value }))} autoComplete="new-password" required minLength={6} /></Field>
+            <Field label="Confirm new password" required><Input type="password" value={form.confirm} onChange={(e) => setForm((f) => ({ ...f, confirm: e.target.value }))} autoComplete="new-password" required /></Field>
+          </div>
+          <div className="flex justify-end"><button type="submit" className="btn-primary" disabled={busy}>{busy ? <Spinner /> : <KeyRound className="size-4" />}Change password</button></div>
+        </form>
+      </Card>
+    </div>
+  );
+}

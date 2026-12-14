@@ -1,0 +1,10 @@
+node_modules
+dist
+dev-dist
+server/data/*
+!server/data/.gitkeep
+*.log
+.DS_Store
+.env
+.env.*
+coverage
