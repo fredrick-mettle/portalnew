@@ -236,7 +236,7 @@ describe('Device A — school admin sets up the school', () => {
 
 describe('Device B — class teacher signs in on a fresh phone', () => {
   beforeAll(async () => {
-    await switchDevice('schoolportal-device-b');
+    await switchDevice('metportal-device-b');
   });
 
   it('signs in and pulls only her class and students', async () => {

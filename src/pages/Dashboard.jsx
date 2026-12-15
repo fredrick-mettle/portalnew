@@ -96,7 +96,7 @@ export default function Dashboard() {
           <div className="bg-brand-800 px-6 py-8 text-white dark:bg-brand-950">
             <Sparkles className="size-7 text-gold-300" />
             <h1 className="mt-3 font-display text-2xl font-semibold">{greeting}, {user.name.split(' ')[0]}</h1>
-            <p className="mt-1 text-brand-100/90">Welcome to SchoolPortal. Let&apos;s set up {school?.name} in a few quick steps: year, classes, subjects and grading.</p>
+            <p className="mt-1 text-brand-100/90">Welcome to METPORTAL. Let&apos;s set up {school?.name} in a few quick steps: year, classes, subjects and grading.</p>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 p-5">
             <div className="text-sm text-zinc-600 dark:text-zinc-300">You can change everything later in Settings.</div>

@@ -88,7 +88,7 @@ export default function LoginPage() {
           <span className="flex size-16 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/20 shadow-pop">
             <BookOpen className="size-8 text-gold-300" />
           </span>
-          <h1 className="mt-4 font-display text-3xl font-semibold tracking-tight">SchoolPortal</h1>
+          <h1 className="mt-4 font-display text-3xl font-semibold tracking-tight">METPORTAL</h1>
           <p className="mt-2 text-sm text-brand-100/90">Results, report cards and school records for private basic schools in Ghana. Works offline.</p>
         </div>
       </div>
