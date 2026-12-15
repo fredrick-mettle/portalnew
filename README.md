@@ -81,7 +81,7 @@ tests/         vitest suites for the calculations, sync merge/scope, backup, res
 
 ## Deploy on Vercel (app + API)
 
-- Live at **https://portalnew-sigma.vercel.app** (Vercel project `portalnew`, linked to this repo; production branch `main`).
+- Live at **https://metportal.vercel.app** (Vercel project `portalnew`, linked to this repo; production branch `main`). The old address `https://portalnew-sigma.vercel.app` keeps working so existing home-screen installs and bookmarks are not broken.
 - `vercel.json` sets the Vite preset (build `npm run build`, output `dist`), rewrites every `/api/*` request to the
   single serverless function `api/index.js`, and adds the SPA fallback (deep links like `/results` work on refresh)
   plus no-cache headers for the service worker and manifest.
