@@ -11,7 +11,7 @@ function ensureReady() {
   if (!ready) {
     ready = ensureSuperAdmin()
       .then((info) => {
-        if (info.created) console.log('[SchoolPortal] Super Admin created (username superadmin).');
+        if (info.created) console.log('[METPORTAL] Super Admin created (username superadmin).');
       })
       .catch((err) => { ready = null; throw err; });
   }
@@ -57,8 +57,8 @@ function sendStartupError(req, res, err) {
   if (String(req.headers.accept || '').includes('text/html')) {
     res.statusCode = 500;
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.end(`<!doctype html><html><head><meta charset="utf-8"><title>SchoolPortal API — startup error</title></head><body style="font:15px/1.5 system-ui;max-width:44rem;margin:2rem auto;padding:0 1rem">
-<h1 style="color:#b91c1c">SchoolPortal API — startup error</h1>
+    res.end(`<!doctype html><html><head><meta charset="utf-8"><title>METPORTAL API — startup error</title></head><body style="font:15px/1.5 system-ui;max-width:44rem;margin:2rem auto;padding:0 1rem">
+<h1 style="color:#b91c1c">METPORTAL API — startup error</h1>
 <p><code>${escapeHtml(message)}</code></p>
 <p>DATABASE_URL: ${details.hasDatabaseUrl ? 'set' : 'not set'} · Node ${escapeHtml(details.node)}${details.code ? ` · code ${escapeHtml(details.code)}` : ''}</p>
 <p><a href="/">Open the app</a></p></body></html>`);
@@ -78,7 +78,7 @@ export default async function handler(req, res) {
   try {
     await ensureReady();
   } catch (err) {
-    console.error('[SchoolPortal] start-up failed:', err);
+    console.error('[METPORTAL] start-up failed:', err);
     sendStartupError(req, res, err);
     return;
   }

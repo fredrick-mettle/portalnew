@@ -1,4 +1,4 @@
-// Onboarding guide: a short, plain-language walk through everything in SchoolPortal,
+// Onboarding guide: a short, plain-language walk through everything in METPORTAL,
 // with links straight to each page. Works for every role; steps note who they are for.
 import { Link } from 'react-router-dom';
 import {
@@ -105,7 +105,7 @@ export default function Guide() {
   return (
     <div>
       <PageHeader title="Onboarding guide" icon={Compass}
-        subtitle="A quick walk through SchoolPortal, from setting up your school to printing report cards." />
+        subtitle="A quick walk through METPORTAL, from setting up your school to printing report cards." />
 
       <Card className="mb-5 p-5">
         <div className="flex flex-wrap items-start gap-3">

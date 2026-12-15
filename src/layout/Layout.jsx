@@ -35,7 +35,7 @@ function Logo({ compact = false }) {
       <span className="flex size-9 items-center justify-center rounded-xl bg-brand-700 text-white shadow-sm dark:bg-brand-500 dark:text-brand-950">
         <BookOpen className="size-5" />
       </span>
-      {!compact ? <span className="font-display text-[19px] font-semibold tracking-tight text-brand-950 dark:text-white">SchoolPortal</span> : null}
+      {!compact ? <span className="font-display text-[19px] font-semibold tracking-tight text-brand-950 dark:text-white">METPORTAL</span> : null}
     </Link>
   );
 }
@@ -261,7 +261,7 @@ export function MorePage() {
   return (
     <div className="space-y-4">
       <div className="card p-5">
-        <p className="font-display text-lg font-semibold text-zinc-900 dark:text-white">{school?.name || 'SchoolPortal'}</p>
+        <p className="font-display text-lg font-semibold text-zinc-900 dark:text-white">{school?.name || 'METPORTAL'}</p>
         <p className="text-sm text-zinc-500">{user?.name} · {roleLabel(role)}</p>
       </div>
       <div className="card divide-y divide-cream-300/80 overflow-hidden dark:divide-zinc-800">

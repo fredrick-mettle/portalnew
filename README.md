@@ -1,4 +1,4 @@
-# SchoolPortal — offline-first school management for private basic schools in Ghana
+# METPORTAL — offline-first school management for private basic schools in Ghana
 
 Results and report cards that work fully offline on phones and PCs, then sync when there is internet.
 Built for private basic schools (KG 1 – JHS 3): students, results, report cards, attendance, fees,

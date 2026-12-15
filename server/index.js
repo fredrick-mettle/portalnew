@@ -27,17 +27,17 @@ if (fs.existsSync(dist)) {
 }
 
 const server = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`[SchoolPortal] API listening on http://0.0.0.0:${server.address().port}`);
-  console.log(`[SchoolPortal] Database: ${dbFile}`);
+  console.log(`[METPORTAL] API listening on http://0.0.0.0:${server.address().port}`);
+  console.log(`[METPORTAL] Database: ${dbFile}`);
   ensureSuperAdmin().then((info) => {
-    if (info.created) console.log(`\n[SchoolPortal] Super Admin account created: username "superadmin"${info.password ? `, password "${info.password}"` : ''}\n(Change it after first sign-in.${info.password ? ' This is shown only once.' : ''})\n`);
-  }).catch((err) => console.error('[SchoolPortal] Could not create the Super Admin account:', err));
+    if (info.created) console.log(`\n[METPORTAL] Super Admin account created: username "superadmin"${info.password ? `, password "${info.password}"` : ''}\n(Change it after first sign-in.${info.password ? ' This is shown only once.' : ''})\n`);
+  }).catch((err) => console.error('[METPORTAL] Could not create the Super Admin account:', err));
 });
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
-    console.error(`[SchoolPortal] Port ${PORT} is already in use. Stop the other server or set PORT to a free port (e.g. PORT=3002 npm run server).`);
+    console.error(`[METPORTAL] Port ${PORT} is already in use. Stop the other server or set PORT to a free port (e.g. PORT=3002 npm run server).`);
   } else {
-    console.error('[SchoolPortal] Server error:', err);
+    console.error('[METPORTAL] Server error:', err);
   }
   process.exit(1);
 });

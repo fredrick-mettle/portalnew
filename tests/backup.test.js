@@ -4,7 +4,7 @@ import {
 } from '../src/sync/crypto.js';
 
 const snapshot = {
-  app: 'schoolportal',
+  app: 'metportal',
   version: BACKUP_VERSION,
   exported_at: '2026-06-15T12:00:00.000Z',
   device_id: 'dev-1',
@@ -57,6 +57,28 @@ describe('encrypted backup', () => {
     expect(parsed).toEqual(encrypted);
     const decrypted = await decryptBackup(parsed, 'secret-pass');
     expect(decrypted).toEqual(snapshot);
+  });
+
+  it('writes the METPORTAL markers', async () => {
+    const encrypted = await encryptBackup(snapshot, 'secret-pass');
+    expect(encrypted.app).toBe('metportal');
+    expect(encrypted.magic).toBe(BACKUP_MAGIC);
+    expect(BACKUP_MAGIC).toBe('MPBACKUP');
+  });
+
+  it('still restores backups made before the rename (legacy markers)', async () => {
+    const encrypted = await encryptBackup(snapshot, 'secret-pass');
+    const legacy = { ...encrypted, app: 'schoolportal', magic: 'SPBACKUP' };
+    const parsed = parseBackup(serializeBackup(legacy));
+    expect(parsed).toEqual(legacy);
+    const decrypted = await decryptBackup(parsed, 'secret-pass');
+    expect(decrypted).toEqual(snapshot);
+  });
+
+  it('rejects files that are not backups or carry unknown markers', () => {
+    expect(() => parseBackup('not json at all')).toThrow(/METPORTAL backup/);
+    expect(() => parseBackup(JSON.stringify({ magic: 'MPBACKUP', app: 'otherapp' }))).toThrow(/METPORTAL backup/);
+    expect(() => parseBackup(JSON.stringify({ magic: 'NOPE', app: 'metportal' }))).toThrow(/METPORTAL backup/);
   });
 
   it('rejects files that are not backups', () => {

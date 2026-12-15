@@ -8,6 +8,8 @@ import { createPgStore } from './storePg.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const dataDir = process.env.DATA_DIR || path.join(here, 'data');
+// The default filename is a stable on-disk identifier (and matches what self-hosted installs
+// already have); renaming it would orphan existing databases. Override with DB_FILE.
 export const dbFile = process.env.DB_FILE || path.join(dataDir, 'schoolportal.db');
 
 let storePromise = null;

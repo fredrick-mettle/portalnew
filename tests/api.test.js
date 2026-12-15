@@ -353,11 +353,11 @@ describe('subscription and super admin', () => {
 
   it('/api/subscription/mine includes the configured MoMo payment number', async () => {
     process.env.MOMO_NUMBER = '0244 000 111';
-    process.env.MOMO_NAME = 'SchoolPortal Ltd';
+    process.env.MOMO_NAME = 'METPORTAL Ltd';
     try {
       const r = await call('GET', '/api/subscription/mine', { token: adminToken });
       expect(r.data.pay_to.momo_number).toBe('0244 000 111');
-      expect(r.data.pay_to.momo_name).toBe('SchoolPortal Ltd');
+      expect(r.data.pay_to.momo_name).toBe('METPORTAL Ltd');
     } finally {
       delete process.env.MOMO_NUMBER;
       delete process.env.MOMO_NAME;

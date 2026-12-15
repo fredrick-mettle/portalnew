@@ -95,7 +95,7 @@ export default function SuperAdmin() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Super Admin" icon={ShieldCheck} subtitle="Every school on SchoolPortal, their subscriptions, MoMo payments and support actions."
+      <PageHeader title="Super Admin" icon={ShieldCheck} subtitle="Every school on METPORTAL, their subscriptions, MoMo payments and support actions."
         actions={<button type="button" className="btn-secondary" onClick={() => load()} disabled={loading}>{loading ? <Spinner /> : <RefreshCw className="size-4" />}Refresh</button>} />
 
       {error ? <Banner tone="danger" title="Could not reach the server">{error} The Super Admin panel needs internet access.</Banner> : null}

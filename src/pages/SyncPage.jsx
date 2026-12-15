@@ -294,7 +294,7 @@ async function collectSnapshot() {
     if (rows.length) tables[table] = rows;
   }
   const device_id = await getDeviceId();
-  return { app: 'schoolportal', version: BACKUP_VERSION, exported_at: nowISO(), device_id, tables };
+  return { app: 'metportal', version: BACKUP_VERSION, exported_at: nowISO(), device_id, tables };
 }
 
 function BackupPanel({ school, user, onRestored }) {
@@ -502,7 +502,7 @@ function SubscriptionPanel({ subscription, canWrite, school, role, online }) {
               {payTo.momo_name ? <span className="ml-2 text-sm font-medium text-zinc-600 dark:text-zinc-300">({payTo.momo_name})</span> : null}
             </p>
           ) : (
-            <p className="mt-0.5 text-sm text-zinc-600 dark:text-zinc-300">{payTo === null ? (online ? 'Loading…' : 'Connect to the internet once to see the payment number, or ask SchoolPortal support.') : 'Ask SchoolPortal support for the MoMo number to pay.'}</p>
+            <p className="mt-0.5 text-sm text-zinc-600 dark:text-zinc-300">{payTo === null ? (online ? 'Loading…' : 'Connect to the internet once to see the payment number, or ask METPORTAL support.') : 'Ask METPORTAL support for the MoMo number to pay.'}</p>
           )}
         </div>
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
@@ -511,7 +511,7 @@ function SubscriptionPanel({ subscription, canWrite, school, role, online }) {
           <li>Use your school name as the <strong>reference</strong>: <strong>{school?.name || 'your school'}</strong>.</li>
           <li>Keep the MoMo transaction ID. When you next open the app online, the Super Admin confirms the payment and your school unlocks for another month.</li>
         </ol>
-        <p className="mt-3 text-xs text-zinc-500">If you have already paid and are still locked, contact SchoolPortal support with your MoMo transaction ID. {loading ? 'Checking payment status…' : ''}</p>
+        <p className="mt-3 text-xs text-zinc-500">If you have already paid and are still locked, contact METPORTAL support with your MoMo transaction ID. {loading ? 'Checking payment status…' : ''}</p>
         {isAdmin ? <p className="mt-2 text-xs text-zinc-500">Tip: sync now when online so the subscription check happens right away.</p> : null}
       </Card>
     </div>

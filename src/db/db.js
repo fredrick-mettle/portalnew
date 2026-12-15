@@ -3,6 +3,8 @@
 import Dexie from 'dexie';
 import { SYNC_TABLES } from '../../shared/constants.js';
 
+// The database name is a stable on-device identifier, not the product name: renaming it
+// would orphan every installed device's local data on update. Do not change it.
 export const db = new Dexie('schoolportal');
 
 const syncStores = {};

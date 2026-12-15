@@ -16,8 +16,8 @@ export default defineConfig({
       injectRegister: 'auto',
       includeAssets: ['icons/*.png', 'fonts/*.woff2'],
       manifest: {
-        name: 'SchoolPortal — Results & Report Cards',
-        short_name: 'SchoolPortal',
+        name: 'METPORTAL — Results & Report Cards',
+        short_name: 'METPORTAL',
         description: 'Offline-first school management for private basic schools in Ghana: results, report cards, fees and attendance.',
         theme_color: '#155035',
         background_color: '#faf7f0',

@@ -1,7 +1,13 @@
 // Encrypted backup format: AES-GCM with a passphrase-derived key (PBKDF2-SHA256).
 // Uses WebCrypto (browser) and Node's globalThis.crypto (tests, Node 22+).
 
-export const BACKUP_MAGIC = 'SPBACKUP';
+export const BACKUP_MAGIC = 'MPBACKUP';
+// Backups written before the app was renamed to METPORTAL carry these markers;
+// they still restore fine, so validation accepts them alongside the current ones.
+const LEGACY_MAGICS = ['SPBACKUP'];
+const LEGACY_APPS = ['schoolportal'];
+const KNOWN_MAGICS = [BACKUP_MAGIC, ...LEGACY_MAGICS];
+const KNOWN_APPS = ['metportal', ...LEGACY_APPS];
 export const BACKUP_VERSION = 1;
 const PBKDF2_ITERATIONS = 210000;
 
@@ -47,7 +53,7 @@ export async function encryptBackup(snapshot, passphrase) {
   const plaintext = encoder.encode(JSON.stringify(snapshot));
   const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
   return {
-    app: 'schoolportal',
+    app: 'metportal',
     magic: BACKUP_MAGIC,
     version: BACKUP_VERSION,
     algorithm: 'AES-256-GCM',
@@ -62,7 +68,7 @@ export async function encryptBackup(snapshot, passphrase) {
 
 /** Decrypt a backup envelope. Throws a friendly error on wrong passphrase or bad data. */
 export async function decryptBackup(envelope, passphrase) {
-  if (!envelope || envelope.magic !== BACKUP_MAGIC) throw new Error('This file is not a SchoolPortal backup.');
+  if (!envelope || !KNOWN_MAGICS.includes(envelope.magic)) throw new Error('This file is not a METPORTAL backup.');
   if ((envelope.version || 0) > BACKUP_VERSION) throw new Error('This backup was made by a newer version of the app.');
   const salt = fromBase64(envelope.salt);
   const iv = fromBase64(envelope.iv);
@@ -87,9 +93,9 @@ export function parseBackup(text) {
   try {
     obj = JSON.parse(String(text));
   } catch {
-    throw new Error('This file is not a valid SchoolPortal backup.');
+    throw new Error('This file is not a valid METPORTAL backup.');
   }
-  if (!obj || obj.magic !== BACKUP_MAGIC || obj.app !== 'schoolportal') throw new Error('This file is not a valid SchoolPortal backup.');
+  if (!obj || !KNOWN_MAGICS.includes(obj.magic) || !KNOWN_APPS.includes(obj.app)) throw new Error('This file is not a valid METPORTAL backup.');
   if ((obj.version || 0) > BACKUP_VERSION) throw new Error('This backup was made by a newer version of the app.');
   return obj;
 }
