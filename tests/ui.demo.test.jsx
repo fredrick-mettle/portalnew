@@ -32,7 +32,7 @@ afterAll(() => { cleanup(); });
 describe('demo school from the login screen', () => {
   it('loads the demo school, shows the demo banner and never calls sync', async () => {
     const { MemoryRouter } = await import('react-router-dom');
-    const r = render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>);
+    const r = render(<MemoryRouter initialEntries={['/login']}><App /></MemoryRouter>);
     await waitFor(() => expect(document.body.textContent).toMatch(/Try a demo school/), { timeout: 8000 });
     const btn = Array.from(document.querySelectorAll('button')).find((b) => /try a demo school/i.test(b.textContent));
     fireEvent.click(btn);
@@ -61,7 +61,7 @@ describe('demo school from the login screen', () => {
     const repo = await import('../src/db/repo.js');
     await repo.setMeta('session', null);
     cleanup();
-    const r = render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>);
+    const r = render(<MemoryRouter initialEntries={['/login']}><App /></MemoryRouter>);
     await waitFor(() => expect(document.body.textContent).toMatch(/Register/), { timeout: 8000 });
     // Sign in as the demo admin.
     const inputs = Array.from(document.querySelectorAll('input'));
@@ -94,7 +94,7 @@ describe('demo school from the login screen', () => {
 
     cleanup();
     const { MemoryRouter } = await import('react-router-dom');
-    const r = render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>);
+    const r = render(<MemoryRouter initialEntries={['/login']}><App /></MemoryRouter>);
     await waitFor(() => expect(document.body.textContent).toMatch(/Try a demo school/), { timeout: 8000 });
     expect(document.body.textContent).not.toMatch(/exploring the demo school/i);
     r.unmount();

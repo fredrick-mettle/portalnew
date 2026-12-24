@@ -6,6 +6,8 @@ import LoginPage from './pages/LoginPage.jsx';
 import { Spinner, Toaster } from './ui/kit.jsx';
 import { useT } from './ui/usePrefs.js';
 
+const Landing = lazy(() => import('./pages/Landing.jsx'));
+const ResultsCheck = lazy(() => import('./pages/ResultsCheck.jsx'));
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const SetupWizard = lazy(() => import('./pages/SetupWizard.jsx'));
 const Students = lazy(() => import('./pages/Students.jsx'));
@@ -44,7 +46,19 @@ function AppRoutes() {
   const ctx = useAppContext();
   const { t } = useT();
   if (!ctx.ready) return <FullScreenLoader />;
-  if (!ctx.user) return <LoginPage />;
+  if (!ctx.user) {
+    // Public pages: the landing page at "/", the login screen and the parent results checker.
+    return (
+      <Suspense fallback={<FullScreenLoader />}>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/check" element={<ResultsCheck />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+    );
+  }
 
   const role = ctx.role;
 
@@ -53,6 +67,7 @@ function AppRoutes() {
     return (
       <Suspense fallback={<FullScreenLoader />}>
         <Routes>
+          <Route path="/check" element={<ResultsCheck />} />
           <Route element={<Layout />}>
             <Route path="/superadmin" element={<SuperAdmin />} />
             <Route path="*" element={<Navigate to="/superadmin" replace />} />
@@ -65,6 +80,7 @@ function AppRoutes() {
   return (
     <Suspense fallback={<FullScreenLoader />}>
       <Routes>
+        <Route path="/check" element={<ResultsCheck />} />
         <Route element={<Layout />}>
           <Route index element={<Dashboard />} />
           <Route path="/setup" element={<Guard roles={['school_admin', 'headteacher']}><SetupWizard /></Guard>} />
