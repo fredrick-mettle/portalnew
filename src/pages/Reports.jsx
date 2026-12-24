@@ -21,6 +21,7 @@ import { DEFAULT_GRADE_SCALE, DEFAULT_SCORE_WEIGHTS } from '../../shared/constan
 import { attendanceTotals } from '../lib/calc/attendance.js';
 import { contentForPosition } from './reportTemplate.js';
 import { ReportCard } from './ReportCard.jsx';
+import { fitReportCardsToOneSheet } from '../lib/printFit.js';
 
 /** Wait for fonts and images inside a print portal to load, then open the print dialog.
  *  Falls back to a short timeout so printing is never blocked. */
@@ -36,6 +37,8 @@ async function printWhenReady(root) {
     wait(1500),
   ]);
   await wait(150); // let layout settle before the dialog opens
+  // Shrink any card taller than one A4 sheet so nothing spills onto a second page.
+  fitReportCardsToOneSheet(root || document);
   window.print();
 }
 
@@ -307,7 +310,7 @@ function PrintHost({ payload, onClose }) {
         </div>
         <div className="flex gap-2">
           <button type="button" className="btn-secondary btn-sm" onClick={onClose}>Close</button>
-          <button type="button" className="btn-primary btn-sm" onClick={() => window.print()}><Printer className="size-4" />Print</button>
+          <button type="button" className="btn-primary btn-sm" onClick={() => { fitReportCardsToOneSheet(); window.print(); }}><Printer className="size-4" />Print</button>
         </div>
       </div>
       <div className="print-pages">

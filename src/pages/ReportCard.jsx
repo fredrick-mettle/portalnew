@@ -1,9 +1,11 @@
 // The printable report card. One component renders both the on-screen preview
 // and the print/PDF output. All sizes in pt/mm so print is predictable.
+import { useEffect } from 'react';
 import { ordinal } from '../lib/calc/grading.js';
 import { formatMoney } from '../lib/calc/fees.js';
 import { niceDate } from './reportTemplate.js';
 import { gradeTone } from './Results.jsx';
+import { fitReportCardsToOneSheet, clearReportCardFit } from '../lib/printFit.js';
 
 const toneColors = {
   green: '#166534', gold: '#92660a', blue: '#075985', red: '#b91c1c', zinc: '#3f3f46',
@@ -17,12 +19,27 @@ export function ReportCard({ card, school, year, term, template, config, gradeSc
   const fs = Number(t.fontScale) || 1;
   const { student, klass, subjects, attendance, fees, comment } = card;
 
+  // Keep every printed card on exactly one A4 sheet: just before printing (from any
+  // print path — the app's button, Ctrl+P or the browser menu) a card taller than the
+  // sheet is scaled down to fit; afterwards the on-screen preview is restored.
+  useEffect(() => {
+    const before = () => fitReportCardsToOneSheet();
+    const after = () => clearReportCardFit();
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    return () => {
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+    };
+  }, []);
+
   return (
-    <div className="report-card bg-white text-black" style={{
-      color: c.text, fontFamily: "'Inter', Arial, sans-serif", fontSize: `${9.5 * fs}pt`, lineHeight: 1.35,
-      width: '210mm', minHeight: '297mm', margin: '0 auto', padding: '10mm 11mm', boxSizing: 'border-box',
-      display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden',
-    }}>
+    <div className="report-sheet">
+      <div className="report-card bg-white text-black" style={{
+        color: c.text, fontFamily: "'Inter', Arial, sans-serif", fontSize: `${9.5 * fs}pt`, lineHeight: 1.35,
+        width: '210mm', minHeight: '296mm', margin: '0 auto', padding: '10mm 11mm', boxSizing: 'border-box',
+        display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden',
+      }}>
       {/* Print rules live in index.css (@media print); this only adds the screen preview shadow. */}
       <style>{`
         @media screen {
@@ -185,6 +202,7 @@ export function ReportCard({ card, school, year, term, template, config, gradeSc
           <span>Issued {printedAt || new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
           <span>{school.name}</span>
         </div>
+      </div>
       </div>
     </div>
   );
