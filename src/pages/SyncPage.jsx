@@ -180,7 +180,12 @@ export default function SyncPage() {
       ) : null}
 
       {tab === 'conflicts' ? <ConflictLog conflicts={conflicts || []} /> : null}
-      {tab === 'backup' ? <BackupPanel school={school} user={user} onRestored={() => window.location.reload()} /> : null}
+      {tab === 'backup' ? (
+        <div className="space-y-5">
+          {['school_admin', 'headteacher'].includes(role) && !isDemo ? <ServerBackupCard online={online} session={session} /> : null}
+          <BackupPanel school={school} user={user} onRestored={() => window.location.reload()} />
+        </div>
+      ) : null}
       {tab === 'subscription' ? <SubscriptionPanel subscription={subscription} canWrite={canWrite} school={school} role={role} online={online} /> : null}
 
       <ConfirmDialog
@@ -295,6 +300,95 @@ async function collectSnapshot() {
   }
   const device_id = await getDeviceId();
   return { app: 'metportal', version: BACKUP_VERSION, exported_at: nowISO(), device_id, tables };
+}
+
+/** Server-side snapshots: the server backs the school up automatically every week (Monday
+ *  02:00 UTC); admins can see the snapshots, make one right now, and download them. */
+function ServerBackupCard({ online, session }) {
+  const [state, setState] = useState({ loading: true, backups: [], error: '' });
+  const [busy, setBusy] = useState(false);
+  const token = session?.token || null;
+
+  async function load() {
+    if (!token || !online) { setState({ loading: false, backups: [], error: '' }); return; }
+    try {
+      const res = await api('/backups', { token });
+      setState({ loading: false, backups: res.backups || [], keep: res.keep, error: '' });
+    } catch (err) {
+      setState({ loading: false, backups: [], error: err.message || 'Could not load server backups.' });
+    }
+  }
+  useEffect(() => { load(); }, [token, online]);
+
+  async function createNow() {
+    setBusy(true);
+    try {
+      const res = await api('/backups/create', { method: 'POST', token });
+      setState({ loading: false, backups: res.backups || [], error: '' });
+      toast('Server backup created');
+    } catch (err) { toast(err.message || 'Backup failed', 'error'); }
+    finally { setBusy(false); }
+  }
+
+  async function download(backup) {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/backups/${backup.id}/download`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) throw new Error('Download failed.');
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `metportal-server-backup-${String(backup.created_at).slice(0, 10)}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (err) { toast(err.message || 'Download failed', 'error'); }
+    finally { setBusy(false); }
+  }
+
+  const latest = state.backups[0];
+  const kb = (n) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  return (
+    <Card className="p-5">
+      <h2 className="flex items-center gap-2 text-base font-semibold text-zinc-900 dark:text-zinc-100"><CloudCheck className="size-5 text-brand-700 dark:text-brand-300" />Automatic server backup</h2>
+      <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+        Every week the server takes a snapshot of all your school's data and keeps the last {state.keep || 8}. It also survives a lost or broken phone.
+      </p>
+      {!online ? <p className="mt-3 text-sm text-zinc-500">Go online to see or download server backups.</p>
+        : state.loading ? <div className="mt-3"><Spinner /></div>
+        : state.error ? <div className="mt-3"><Banner tone="warning">{state.error}</Banner></div>
+        : (
+          <div className="mt-3 space-y-3">
+            {latest ? (
+              <p className="text-sm text-zinc-700 dark:text-zinc-200">
+                Latest snapshot: <strong>{new Date(latest.created_at).toLocaleString()}</strong> · {latest.record_count} records · {kb(latest.size)} · {state.backups.length} kept
+              </p>
+            ) : (
+              <p className="text-sm text-zinc-500">No snapshot yet — the first one arrives with the next weekly run, or make one now.</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-primary btn-sm" onClick={createNow} disabled={busy || !token}>{busy ? <Spinner /> : <CloudUpload className="size-4" />}Back up now</button>
+              {latest ? <button type="button" className="btn-secondary btn-sm" onClick={() => download(latest)} disabled={busy || !token}><Download className="size-4" />Download latest</button> : null}
+            </div>
+            {state.backups.length > 1 ? (
+              <details className="text-xs text-zinc-500 dark:text-zinc-400">
+                <summary className="cursor-pointer font-semibold text-zinc-600 dark:text-zinc-300">All snapshots ({state.backups.length})</summary>
+                <ul className="mt-2 space-y-1">
+                  {state.backups.map((b) => (
+                    <li key={b.id} className="flex items-center justify-between gap-2">
+                      <span>{new Date(b.created_at).toLocaleString()} · {b.record_count} records · {kb(b.size)}</span>
+                      <button type="button" className="btn-ghost btn-sm" onClick={() => download(b)} disabled={busy || !token}><Download className="size-3.5" /></button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+            <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+              Server snapshots are stored unencrypted on the server so they can be restored by the platform team — they include staff accounts. Device backups below are encrypted and private to you.
+            </p>
+          </div>
+        )}
+    </Card>
+  );
 }
 
 function BackupPanel({ school, user, onRestored }) {

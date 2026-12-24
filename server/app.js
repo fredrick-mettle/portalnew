@@ -5,6 +5,7 @@ import { authRouter } from './routes/auth.js';
 import { syncRouter } from './routes/sync.js';
 import { publicRouter } from './routes/public.js';
 import { subscriptionRouter, adminRouter } from './routes/subscription.js';
+import { cronRouter, backupsRouter } from './routes/backups.js';
 import { attachUser } from './middleware.js';
 import { getStore } from './db.js';
 
@@ -70,11 +71,14 @@ export function createApiApp() {
 
   // Public (no-login) endpoints: school list + parent results checker.
   app.use('/api/public', publicRouter);
+  // Vercel cron jobs authenticate with CRON_SECRET themselves, not a user session.
+  app.use('/api/cron', cronRouter);
 
   app.use('/api', attachUser);
   app.use('/api/auth', authRouter);
   app.use('/api/subscription', subscriptionRouter);
   app.use('/api/admin', adminRouter);
+  app.use('/api/backups', backupsRouter);
   app.use('/api/sync', syncRouter);
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));

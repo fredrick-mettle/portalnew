@@ -41,6 +41,15 @@ CREATE TABLE IF NOT EXISTS subscription_payments (
   recorded_by TEXT,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS school_backups (
+  id TEXT PRIMARY KEY,
+  school_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  record_count INTEGER NOT NULL DEFAULT 0,
+  size INTEGER NOT NULL DEFAULT 0,
+  data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_backups_school ON school_backups(school_id, created_at);
 `;
 
 export function createSqliteStore({ file }) {
@@ -207,6 +216,37 @@ export function createSqliteStore({ file }) {
     },
     listPayments(limit = 200) {
       return run(() => db.prepare('SELECT * FROM subscription_payments ORDER BY created_at DESC LIMIT ?').all(limit));
+    },
+
+    // ---- school backups (server-side snapshots, created by the weekly cron) ----
+    insertBackup(b) {
+      return run(() => {
+        db.prepare('INSERT INTO school_backups (id, school_id, created_at, record_count, size, data) VALUES (?, ?, ?, ?, ?, ?)')
+          .run(b.id, b.school_id, b.created_at, b.record_count, b.size, b.data);
+      });
+    },
+    listBackups(schoolId = null) {
+      return run(() => (schoolId
+        ? db.prepare('SELECT id, school_id, created_at, record_count, size FROM school_backups WHERE school_id = ? ORDER BY created_at DESC').all(schoolId)
+        : db.prepare('SELECT id, school_id, created_at, record_count, size FROM school_backups ORDER BY created_at DESC').all()));
+    },
+    getBackup(id) {
+      return run(() => {
+        const row = db.prepare('SELECT id, school_id, created_at, record_count, size, data FROM school_backups WHERE id = ?').get(id);
+        return row || null;
+      });
+    },
+    deleteBackup(id) {
+      return run(() => { db.prepare('DELETE FROM school_backups WHERE id = ?').run(id); });
+    },
+    /** Keep only the newest `keep` backups of a school; returns how many were removed. */
+    pruneBackups(schoolId, keep = 8) {
+      return run(() => {
+        const rows = db.prepare('SELECT id FROM school_backups WHERE school_id = ? ORDER BY created_at DESC').all(schoolId);
+        const extra = rows.slice(Math.max(0, keep));
+        for (const r of extra) db.prepare('DELETE FROM school_backups WHERE id = ?').run(r.id);
+        return extra.length;
+      });
     },
 
     // ---- transactions ----

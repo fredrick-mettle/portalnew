@@ -1,0 +1,131 @@
+// Server-side school backups. The weekly Vercel cron (see vercel.json -> crons) calls
+// GET /api/cron/backups with "Authorization: Bearer <CRON_SECRET>" and every live school
+// gets a snapshot of all its records stored in school_backups. School admins can see and
+// download their own school's snapshots from Sync & Backup; the super admin can manage
+// every school's. Snapshots contain the school's users (needed for a full restore), so
+// only admins can download them.
+import crypto from 'node:crypto';
+import { Router } from 'express';
+import { getStore, listRecords } from '../db.js';
+import { requireAuth, requireRole, wrap } from '../middleware.js';
+import { SYNC_TABLES } from '../../shared/constants.js';
+
+export const cronRouter = Router();
+export const backupsRouter = Router();
+
+const KEEP_BACKUPS = Math.max(1, Number(process.env.BACKUP_KEEP || 8));
+
+/** Snapshot every record that belongs to one school and store it. Returns backup meta. */
+export async function createSchoolBackup(schoolId, { keep = KEEP_BACKUPS } = {}) {
+  const store = await getStore();
+  const tables = {};
+  let recordCount = 0;
+  for (const tbl of ['schools', 'users', ...SYNC_TABLES.filter((t) => t !== 'schools')]) {
+    const rows = await listRecords(tbl, { schoolId });
+    // listRecords also returns global (school_id NULL) rows; a school backup holds only its own.
+    const own = rows.filter((r) => r.school_id === schoolId);
+    if (own.length) { tables[tbl] = own; recordCount += own.length; }
+  }
+  const payload = {
+    format: 'MPSERVERBACKUP',
+    version: 1,
+    school_id: schoolId,
+    created_at: new Date().toISOString(),
+    counts: Object.fromEntries(Object.entries(tables).map(([k, rows]) => [k, rows.length])),
+    tables,
+  };
+  const data = JSON.stringify(payload);
+  const backup = {
+    id: crypto.randomUUID(),
+    school_id: schoolId,
+    created_at: payload.created_at,
+    record_count: recordCount,
+    size: Buffer.byteLength(data),
+    data,
+  };
+  await store.insertBackup(backup);
+  const pruned = await store.pruneBackups(schoolId, keep);
+  return { id: backup.id, school_id: schoolId, created_at: backup.created_at, record_count: recordCount, size: backup.size, pruned };
+}
+
+// ---------- Weekly cron (Vercel Cron sends Authorization: Bearer <CRON_SECRET>) ----------
+
+cronRouter.get('/backups', wrap(async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) return res.status(503).json({ error: 'CRON_SECRET is not configured on the server.' });
+  const header = req.headers.authorization || '';
+  if (header !== `Bearer ${secret}`) return res.status(401).json({ error: 'Not allowed.' });
+  const schools = (await listRecords('schools')).filter((s) => !s.deleted_at);
+  const created = [];
+  const failed = [];
+  for (const school of schools) {
+    try {
+      const meta = await createSchoolBackup(school.id);
+      created.push({ school_id: school.id, name: school.name, record_count: meta.record_count, size: meta.size });
+    } catch (err) {
+      console.error('[backup cron]', school.id, err);
+      failed.push({ school_id: school.id, error: String(err?.message || err) });
+    }
+  }
+  res.json({ ok: failed.length === 0, schools: schools.length, created, failed, at: new Date().toISOString() });
+}));
+
+// ---------- School admins: own school's backups ----------
+
+const canSeeBackups = requireRole('school_admin', 'headteacher');
+
+backupsRouter.get('/', requireAuth, canSeeBackups, wrap(async (req, res) => {
+  if (!req.user.school_id) return res.status(400).json({ error: 'No school on this account.' });
+  const store = await getStore();
+  res.json({ backups: await store.listBackups(req.user.school_id), keep: KEEP_BACKUPS });
+}));
+
+backupsRouter.post('/create', requireAuth, canSeeBackups, wrap(async (req, res) => {
+  const schoolId = req.user.school_id;
+  if (!schoolId) return res.status(400).json({ error: 'No school on this account.' });
+  const store = await getStore();
+  const existing = await store.listBackups(schoolId);
+  const newest = existing[0];
+  if (newest && Date.now() - Date.parse(newest.created_at) < 10 * 60 * 1000) {
+    return res.status(429).json({ error: 'A snapshot was made less than 10 minutes ago. Try again later.', backups: existing });
+  }
+  const meta = await createSchoolBackup(schoolId);
+  res.json({ backup: meta, backups: await store.listBackups(schoolId) });
+}));
+
+async function sendBackup(res, backupId, schoolIdOrNull) {
+  const store = await getStore();
+  const backup = await store.getBackup(backupId);
+  if (!backup) return res.status(404).json({ error: 'Backup not found.' });
+  if (schoolIdOrNull && backup.school_id !== schoolIdOrNull) return res.status(404).json({ error: 'Backup not found.' });
+  res.setHeader('Content-Disposition', `attachment; filename="metportal-backup-${backup.school_id.slice(0, 8)}-${backup.created_at.slice(0, 10)}.json"`);
+  res.setHeader('Content-Type', 'application/json');
+  return res.send(backup.data);
+}
+
+backupsRouter.get('/:id/download', requireAuth, canSeeBackups, wrap(async (req, res) => {
+  return sendBackup(res, req.params.id, req.user.school_id);
+}));
+
+// ---------- Super admin: every school ----------
+
+backupsRouter.get('/admin/list', requireAuth, requireRole('super_admin'), wrap(async (req, res) => {
+  const store = await getStore();
+  const schoolId = req.query.school_id ? String(req.query.school_id) : null;
+  res.json({ backups: await store.listBackups(schoolId), keep: KEEP_BACKUPS });
+}));
+
+backupsRouter.post('/admin/:schoolId/create', requireAuth, requireRole('super_admin'), wrap(async (req, res) => {
+  const meta = await createSchoolBackup(req.params.schoolId);
+  res.json({ backup: meta });
+}));
+
+backupsRouter.get('/admin/:id/download', requireAuth, requireRole('super_admin'), wrap(async (req, res) => {
+  return sendBackup(res, req.params.id, null);
+}));
+
+backupsRouter.delete('/admin/:id', requireAuth, requireRole('super_admin'), wrap(async (req, res) => {
+  const store = await getStore();
+  await store.deleteBackup(req.params.id);
+  res.json({ ok: true });
+}));
