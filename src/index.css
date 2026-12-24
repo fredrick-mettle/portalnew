@@ -151,6 +151,11 @@
   html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
   /* Print portals (report cards, broadsheets, annual report) detach from the screen overlay */
   .print-root { position: static !important; inset: auto !important; overflow: visible !important; background: white !important; padding: 0 !important; }
-  .report-card { box-shadow: none !important; border: none !important; break-after: page; page-break-after: always; }
-  .print-pages > .report-card:last-child, .report-card:last-child { break-after: auto; page-break-after: auto; }
+  /* Every report card is confined to exactly one A4 sheet: the sheet box is page-sized and
+     a card taller than the sheet is scaled down to fit (fitReportCardsToOneSheet) instead
+     of spilling onto a second page. 296mm (not the full 297mm) so rounding at the exact
+     page edge can never push a sliver onto a blank page. */
+  .report-sheet { width: 210mm; height: 296mm; overflow: hidden; break-inside: avoid; page-break-inside: avoid; break-after: page; page-break-after: always; }
+  .print-pages > .report-sheet:last-child, .report-sheet:last-child { break-after: auto; page-break-after: auto; }
+  .report-card { box-shadow: none !important; border: none !important; break-after: auto !important; page-break-after: auto !important; }
 }

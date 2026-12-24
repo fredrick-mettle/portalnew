@@ -51,7 +51,7 @@ npm test             # vitest: 15 files, 228 tests — calc units, API end-to-en
 
 - **Local-first.** Pages call `src/db/ops.js` / `src/db/school.js`, which write to IndexedDB through `src/db/repo.js` and add an outbox entry. `src/sync/engine.js` pushes the outbox and pulls changes when online; conflicts use last-write-wins and are logged in the Conflict log (Sync & Backup page).
 - **Grading engine** — `src/lib/calc/grading.js` (pure functions): weighted totals (default 50% class + 50% exam, editable), editable grade scale/remarks, competition ranking for class and subject positions (ties share a position, next is skipped), end-of-year averaging and promotion.
-- **Report cards** — `src/pages/Reports.jsx` (template editor, print one / whole class via the browser's "Save as PDF", printable broadsheet, end-of-year report) and `src/pages/ReportCard.jsx` (the printable card).
+- **Report cards** — `src/pages/Reports.jsx` (template editor, print one / whole class via the browser's "Save as PDF", printable broadsheet, end-of-year report) and `src/pages/ReportCard.jsx` (the printable card). Every card prints on exactly one A4 sheet: the printed sheet box is page-sized, and a card taller than the sheet (long comments, many subjects, larger template font) is scaled down to fit instead of spilling onto a second page (`src/lib/printFit.js`).
 - **Term lock** — locking a term in Results blocks score and comment saves in the data layer (`assertTermOpen`), not just in the UI.
 - **Subscription** — monthly MoMo subscription recorded by the Super Admin; checked when online; 14 days of offline grace, then read-only. Data is never deleted.
 - **Languages & theme** — English, Twi, Ga, Ewe; light/dark/system (Settings → Language & appearance).
