@@ -130,3 +130,82 @@ describe('super admin + retention', () => {
     expect((await call('POST', `/api/backups/admin/${schoolAId}/create`, { token: tokenA })).status).toBe(403);
   });
 });
+
+describe('restore from a server snapshot', () => {
+  it('brings back deleted/changed records, keeps newer ones, and snapshots the current state first', async () => {
+    const store = await getStore();
+    // Use the cron snapshot of school A taken earlier in this file (2 students: Kofi, Ama).
+    const list = await call('GET', '/api/backups', { token: tokenA });
+    const snapId = list.data.backups[0].id;
+    expect(snapId).toBeTruthy();
+
+    // Disaster after the snapshot: stu-a1 deleted, stu-a2 renamed, stu-a3 created.
+    const t2 = new Date(Date.now() + 1000).toISOString();
+    await store.putRecord('students', { id: 'stu-a1', school_id: schoolAId, name: 'Kofi', index_number: 'A-1', created_at: t2, updated_at: t2, deleted_at: t2, device_id: 'test' });
+    await store.putRecord('students', { id: 'stu-a2', school_id: schoolAId, name: 'Ama CHANGED', index_number: 'A-2', created_at: t2, updated_at: t2, deleted_at: null, device_id: 'test' });
+    await store.putRecord('students', { id: 'stu-a3', school_id: schoolAId, name: 'New Kid', index_number: 'A-3', created_at: t2, updated_at: t2, deleted_at: null, device_id: 'test' });
+
+    // Guard rails: typed confirmation, auth, and own-school only.
+    expect((await call('POST', `/api/backups/${snapId}/restore`, { token: tokenA, body: {} })).status).toBe(400);
+    expect((await call('POST', `/api/backups/${snapId}/restore`, { token: tokenA, body: { confirm: 'nope' } })).status).toBe(400);
+    expect((await call('POST', `/api/backups/${snapId}/restore`, { token: tokenB, body: { confirm: 'RESTORE' } })).status).toBe(404);
+    expect((await call('POST', `/api/backups/${snapId}/restore`, { body: { confirm: 'RESTORE' } })).status).toBe(401);
+
+    const res = await call('POST', `/api/backups/${snapId}/restore`, { token: tokenA, body: { confirm: 'RESTORE' } });
+    expect(res.status).toBe(200);
+    expect(res.data.ok).toBe(true);
+    expect(res.data.tables.students).toBe(2);
+    expect(res.data.pre_restore_backup_id).toBeTruthy();
+    expect(res.data.backups.length).toBe(list.data.backups.length + 1); // pre-restore snapshot added
+
+    const rows = await store.listRecords('students', { schoolId: schoolAId, includeDeleted: true });
+    const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+    expect(byId['stu-a1'].deleted_at).toBe(null); // deleted student is back
+    expect(byId['stu-a1'].device_id).toBe('server-restore');
+    expect(byId['stu-a1'].updated_at).toBe(res.data.restored_at); // fresh timestamp → devices pull it
+    expect(byId['stu-a2'].name).toBe('Ama'); // rename undone
+    expect(byId['stu-a3'].name).toBe('New Kid'); // created after the snapshot → kept
+
+    // Restoring also reverted the admin user row to the snapshot copy — still usable.
+    const login = await call('POST', '/api/auth/login', { body: { username: 'alpha', password: 'secret1' } });
+    expect(login.status).toBe(200);
+
+    // School B untouched.
+    const bRows = await store.listRecords('students', { schoolId: schoolBId, includeDeleted: true });
+    expect(bRows.length).toBe(0);
+  });
+
+  it('super admin can restore any school’s snapshot; school admins cannot use the admin restore route', async () => {
+    const store = await getStore();
+    // Give school B a student, snapshot it, delete the student, then super-admin restore.
+    const t = new Date().toISOString();
+    await store.putRecord('students', { id: 'stu-b1', school_id: schoolBId, name: 'Efua', index_number: 'B-1', created_at: t, updated_at: t, deleted_at: null, device_id: 'test' });
+    const created = await call('POST', `/api/backups/admin/${schoolBId}/create`, { token: superToken });
+    expect(created.status).toBe(200);
+    const snapId = created.data.backup.id;
+
+    const t2 = new Date(Date.now() + 1000).toISOString();
+    await store.putRecord('students', { id: 'stu-b1', school_id: schoolBId, name: 'Efua', index_number: 'B-1', created_at: t, updated_at: t2, deleted_at: t2, device_id: 'test' });
+
+    expect((await call('POST', `/api/backups/admin/${snapId}/restore`, { token: tokenB, body: { confirm: 'RESTORE' } })).status).toBe(403);
+    expect((await call('POST', `/api/backups/admin/${snapId}/restore`, { token: superToken, body: {} })).status).toBe(400);
+    expect((await call('POST', `/api/backups/admin/does-not-exist/restore`, { token: superToken, body: { confirm: 'RESTORE' } })).status).toBe(404);
+
+    const res = await call('POST', `/api/backups/admin/${snapId}/restore`, { token: superToken, body: { confirm: 'RESTORE' } });
+    expect(res.status).toBe(200);
+    expect(res.data.school_id).toBe(schoolBId);
+    expect(res.data.tables.students).toBe(1);
+
+    const rows = await store.listRecords('students', { schoolId: schoolBId, includeDeleted: true });
+    expect(rows.find((r) => r.id === 'stu-b1').deleted_at).toBe(null);
+  });
+
+  it('a damaged snapshot is rejected without touching the school', async () => {
+    const store = await getStore();
+    const ts = new Date().toISOString();
+    await store.insertBackup({ id: 'damaged-1', school_id: schoolAId, created_at: ts, record_count: 0, size: 2, data: '{}' });
+    const res = await call('POST', '/api/backups/damaged-1/restore', { token: tokenA, body: { confirm: 'RESTORE' } });
+    expect(res.status).toBe(400);
+    expect((await call('GET', '/api/backups', { token: tokenA })).status).toBe(200); // school still fine
+  });
+});

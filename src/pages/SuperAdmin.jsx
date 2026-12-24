@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ShieldCheck, RefreshCw, School, Wallet, CheckCircle2, AlertTriangle, Search, KeyRound, Ban, Plus,
-  TrendingUp, Users, Wifi, CreditCard, X, Trash2,
+  TrendingUp, Users, Wifi, CreditCard, X, Trash2, Archive, Download, RotateCcw, CloudUpload,
 } from 'lucide-react';
 import { PageHeader, Card, CardHeader, Field, Input, Select, Chip, Spinner, Banner, EmptyState, Stat, Modal, toast, cx } from '../ui/kit.jsx';
 import { api } from '../sync/api.js';
@@ -21,6 +21,7 @@ export default function SuperAdmin() {
   const [query, setQuery] = useState('');
   const [payFor, setPayFor] = useState(null);
   const [resetInfo, setResetInfo] = useState(null);
+  const [backupsFor, setBackupsFor] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
   const load = useCallback(async (quiet = false) => {
@@ -144,6 +145,7 @@ export default function SuperAdmin() {
                     <button type="button" className="btn-primary btn-sm" onClick={() => setPayFor(s)} disabled={busyId === s.id}><CreditCard className="size-3.5" />Record payment</button>
                     <button type="button" className="btn-secondary btn-sm" onClick={() => quickOp(s, `/admin/schools/${s.id}/status`, { status: 'active', trial_days: 14 }, `14-day trial/extension given to ${s.name}`)} disabled={busyId === s.id}><Plus className="size-3.5" />Give 14 days</button>
                     <button type="button" className="btn-ghost btn-sm" onClick={() => quickOp(s, `/admin/schools/${s.id}/status`, { status: 'unpaid' }, `${s.name} marked unpaid`)} disabled={busyId === s.id}><Ban className="size-3.5" />Mark unpaid</button>
+                    <button type="button" className="btn-ghost btn-sm" onClick={() => setBackupsFor(s)} disabled={busyId === s.id}><Archive className="size-3.5" />Backups</button>
                     <button type="button" className="btn-ghost btn-sm" onClick={() => resetAdmin(s)} disabled={busyId === s.id}><KeyRound className="size-3.5" />Reset admin password</button>
                     <button type="button" className="btn-ghost btn-sm text-red-600" onClick={() => removeSchool(s)} disabled={busyId === s.id}><Trash2 className="size-3.5" />Deactivate</button>
                   </div>
@@ -190,6 +192,7 @@ export default function SuperAdmin() {
       ) : null}
 
       {payFor ? <PaymentModal school={payFor} onClose={() => setPayFor(null)} onDone={() => { setPayFor(null); load(true); }} /> : null}
+      {backupsFor ? <BackupsModal school={backupsFor} onClose={() => setBackupsFor(null)} /> : null}
 
       {resetInfo ? (
         <Modal open onClose={() => setResetInfo(null)} title="Temporary password" subtitle={resetInfo.school.name} size="sm"
@@ -260,4 +263,108 @@ function relative(iso) {
   if (ms < 3600000) return `${Math.max(1, Math.round(ms / 60000))}m ago`;
   if (ms < DAY) return `${Math.round(ms / 3600000)}h ago`;
   return `${Math.round(ms / DAY)}d ago`;
+}
+
+/** Server snapshots for one school: list, back up now, download, restore (typed confirm), delete. */
+function BackupsModal({ school, onClose }) {
+  const [state, setState] = useState({ loading: true, backups: [], error: '' });
+  const [busy, setBusy] = useState(false);
+  const [restoring, setRestoring] = useState(null); // backup awaiting typed confirmation
+  const [restoreText, setRestoreText] = useState('');
+  const [restoreError, setRestoreError] = useState('');
+
+  const token = async () => (await getSession())?.token;
+
+  const load = useCallback(async () => {
+    setState((s) => ({ ...s, loading: true, error: '' }));
+    try {
+      const res = await api(`/backups/admin/list?school_id=${encodeURIComponent(school.id)}`, { token: await token() });
+      setState({ loading: false, backups: res.backups || [], error: '' });
+    } catch (err) { setState({ loading: false, backups: [], error: err.message || 'Could not load backups.' }); }
+  }, [school.id]);
+  useEffect(() => { load(); }, [load]);
+
+  async function createNow() {
+    setBusy(true);
+    try { await api(`/backups/admin/${school.id}/create`, { method: 'POST', token: await token() }); toast('Snapshot created'); await load(); }
+    catch (err) { toast(err.message || 'Backup failed', 'error'); }
+    finally { setBusy(false); }
+  }
+
+  async function download(b) {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/backups/admin/${b.id}/download`, { headers: { Authorization: `Bearer ${await token()}` } });
+      if (!res.ok) throw new Error('Download failed.');
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `metportal-backup-${(school.name || 'school').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${String(b.created_at).slice(0, 10)}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (err) { toast(err.message || 'Download failed', 'error'); }
+    finally { setBusy(false); }
+  }
+
+  async function doRestore() {
+    if (!restoring) return;
+    setBusy(true); setRestoreError('');
+    try {
+      const res = await api(`/backups/admin/${restoring.id}/restore`, { method: 'POST', token: await token(), body: { confirm: 'RESTORE' } });
+      setRestoring(null); setRestoreText('');
+      toast(`Restored ${res.restored} records — devices pull them on their next sync`);
+      await load();
+    } catch (err) { setRestoreError(err.message || 'Restore failed.'); }
+    finally { setBusy(false); }
+  }
+
+  async function remove(b) {
+    if (!confirm('Delete this snapshot permanently?')) return;
+    setBusy(true);
+    try { await api(`/backups/admin/${b.id}`, { method: 'DELETE', token: await token() }); toast('Snapshot deleted'); await load(); }
+    catch (err) { toast(err.message || 'Delete failed', 'error'); }
+    finally { setBusy(false); }
+  }
+
+  const kb = (n) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  return (
+    <Modal open onClose={onClose} title={`Backups · ${school.name}`} subtitle="Automatic weekly snapshots kept on the server." size="lg">
+      <div className="space-y-3">
+        {state.error ? <Banner tone="danger">{state.error}</Banner> : null}
+        <div className="flex justify-end">
+          <button type="button" className="btn-primary btn-sm" onClick={createNow} disabled={busy}>{busy ? <Spinner /> : <CloudUpload className="size-4" />}Back up now</button>
+        </div>
+        {state.loading ? <div className="p-6 text-center"><Spinner className="mx-auto" /></div> : state.backups.length === 0 ? (
+          <p className="rounded-xl bg-cream-100 px-4 py-3 text-sm text-zinc-600 dark:bg-zinc-800/60 dark:text-zinc-300">No snapshots yet for this school. The weekly cron creates one automatically, or use &ldquo;Back up now&rdquo;.</p>
+        ) : (
+          <ul className="divide-y divide-cream-300/70 dark:divide-zinc-800">
+            {state.backups.map((b) => (
+              <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                <span className="text-zinc-700 dark:text-zinc-200">{new Date(b.created_at).toLocaleString()} · {b.record_count} records · {kb(b.size)}</span>
+                <span className="flex gap-1">
+                  <button type="button" className="btn-ghost btn-sm" onClick={() => download(b)} disabled={busy} title="Download"><Download className="size-3.5" /></button>
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => { setRestoring(b); setRestoreText(''); setRestoreError(''); }} disabled={busy}><RotateCcw className="size-3.5" />Restore</button>
+                  <button type="button" className="btn-ghost btn-sm text-red-600" onClick={() => remove(b)} disabled={busy} title="Delete snapshot"><Trash2 className="size-3.5" /></button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">Restoring writes the snapshot&rsquo;s records back to the server with a fresh timestamp, so every device pulls them on its next sync. Records created after the snapshot are kept. A snapshot of the current state is taken first, so a restore can be undone.</p>
+      </div>
+
+      {restoring ? (
+        <div className="mt-4 rounded-2xl border border-red-300 bg-red-50/60 p-4 dark:border-red-500/40 dark:bg-red-500/10">
+          <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">Restore {school.name} to {new Date(restoring.created_at).toLocaleString()}?</p>
+          <p className="mt-1 text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">{restoring.record_count} records will be written back. Staff accounts return to how they were then (later password changes are reverted). The current state is snapshotted first.</p>
+          {restoreError ? <div className="mt-2"><Banner tone="danger">{restoreError}</Banner></div> : null}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Input value={restoreText} onChange={(e) => setRestoreText(e.target.value)} placeholder="Type RESTORE to confirm" className="w-56" autoCapitalize="characters" />
+            <button type="button" className="btn-primary" onClick={doRestore} disabled={busy || restoreText.trim().toUpperCase() !== 'RESTORE'}>{busy ? <Spinner /> : <RotateCcw className="size-4" />}Restore now</button>
+            <button type="button" className="btn-ghost" onClick={() => setRestoring(null)} disabled={busy}>Cancel</button>
+          </div>
+        </div>
+      ) : null}
+    </Modal>
+  );
 }

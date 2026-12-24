@@ -6,7 +6,7 @@
 // only admins can download them.
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import { getStore, listRecords } from '../db.js';
+import { getStore, listRecords, putRecords, tx } from '../db.js';
 import { requireAuth, requireRole, wrap } from '../middleware.js';
 import { SYNC_TABLES } from '../../shared/constants.js';
 
@@ -46,6 +46,53 @@ export async function createSchoolBackup(schoolId, { keep = KEEP_BACKUPS } = {})
   await store.insertBackup(backup);
   const pruned = await store.pruneBackups(schoolId, keep);
   return { id: backup.id, school_id: schoolId, created_at: backup.created_at, record_count: recordCount, size: backup.size, pruned };
+}
+
+/**
+ * Restore a school's server data from a snapshot.
+ * - Everything stored in the snapshot is written back with a fresh updated_at, so it wins
+ *   over the current server copies (last-write-wins) and every device pulls it on its next
+ *   sync. Records created AFTER the snapshot are left alone — this brings back what was
+ *   lost without destroying newer work.
+ * - Before anything is written, a snapshot of the CURRENT state is taken automatically,
+ *   so a restore is itself reversible.
+ */
+export async function restoreSchoolBackup(backup) {
+  let payload;
+  try { payload = JSON.parse(backup.data); } catch { throw Object.assign(new Error('This snapshot is damaged and cannot be restored.'), { status: 400 }); }
+  if (!payload || payload.format !== 'MPSERVERBACKUP' || !payload.tables || payload.school_id !== backup.school_id) {
+    throw Object.assign(new Error('This snapshot is not valid for this school.'), { status: 400 });
+  }
+  const schoolId = backup.school_id;
+  // Safety net: snapshot the current state first so the restore can be undone.
+  const pre = await createSchoolBackup(schoolId);
+  const ts = new Date().toISOString();
+  const allowed = new Set(['schools', 'users', ...SYNC_TABLES]);
+  const perTable = {};
+  let restored = 0;
+  await tx(async () => {
+    for (const [tbl, records] of Object.entries(payload.tables)) {
+      if (!allowed.has(tbl) || !Array.isArray(records)) continue;
+      const clean = [];
+      for (const r of records) {
+        if (!r || typeof r.id !== 'string' || !r.id || r.id.length > 100) continue;
+        const iso = (v) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
+        clean.push({
+          ...r,
+          school_id: schoolId,
+          created_at: iso(r.created_at) || ts,
+          updated_at: ts,
+          deleted_at: r.deleted_at ? (iso(r.deleted_at) || ts) : null,
+          device_id: 'server-restore',
+        });
+      }
+      if (clean.length === 0) continue;
+      await putRecords(tbl, clean);
+      perTable[tbl] = clean.length;
+      restored += clean.length;
+    }
+  });
+  return { school_id: schoolId, restored, tables: perTable, pre_restore_backup_id: pre.id, restored_at: ts };
 }
 
 // ---------- Weekly cron (Vercel Cron sends Authorization: Bearer <CRON_SECRET>) ----------
@@ -107,6 +154,17 @@ backupsRouter.get('/:id/download', requireAuth, canSeeBackups, wrap(async (req, 
   return sendBackup(res, req.params.id, req.user.school_id);
 }));
 
+// School admins restore their OWN school's snapshot. Destructive, so it must be confirmed
+// explicitly ({ confirm: 'RESTORE' }) and it always snapshots the current state first.
+backupsRouter.post('/:id/restore', requireAuth, requireRole('school_admin'), wrap(async (req, res) => {
+  if (req.body?.confirm !== 'RESTORE') return res.status(400).json({ error: 'Send { "confirm": "RESTORE" } to restore a snapshot.' });
+  const store = await getStore();
+  const backup = await store.getBackup(req.params.id);
+  if (!backup || backup.school_id !== req.user.school_id) return res.status(404).json({ error: 'Backup not found.' });
+  const result = await restoreSchoolBackup(backup);
+  res.json({ ok: true, ...result, backups: await store.listBackups(req.user.school_id) });
+}));
+
 // ---------- Super admin: every school ----------
 
 backupsRouter.get('/admin/list', requireAuth, requireRole('super_admin'), wrap(async (req, res) => {
@@ -122,6 +180,15 @@ backupsRouter.post('/admin/:schoolId/create', requireAuth, requireRole('super_ad
 
 backupsRouter.get('/admin/:id/download', requireAuth, requireRole('super_admin'), wrap(async (req, res) => {
   return sendBackup(res, req.params.id, null);
+}));
+
+backupsRouter.post('/admin/:id/restore', requireAuth, requireRole('super_admin'), wrap(async (req, res) => {
+  if (req.body?.confirm !== 'RESTORE') return res.status(400).json({ error: 'Send { "confirm": "RESTORE" } to restore a snapshot.' });
+  const store = await getStore();
+  const backup = await store.getBackup(req.params.id);
+  if (!backup) return res.status(404).json({ error: 'Backup not found.' });
+  const result = await restoreSchoolBackup(backup);
+  res.json({ ok: true, ...result });
 }));
 
 backupsRouter.delete('/admin/:id', requireAuth, requireRole('super_admin'), wrap(async (req, res) => {

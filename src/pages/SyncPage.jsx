@@ -182,7 +182,7 @@ export default function SyncPage() {
       {tab === 'conflicts' ? <ConflictLog conflicts={conflicts || []} /> : null}
       {tab === 'backup' ? (
         <div className="space-y-5">
-          {['school_admin', 'headteacher'].includes(role) && !isDemo ? <ServerBackupCard online={online} session={session} /> : null}
+          {['school_admin', 'headteacher'].includes(role) && !isDemo ? <ServerBackupCard online={online} session={session} role={role} /> : null}
           <BackupPanel school={school} user={user} onRestored={() => window.location.reload()} />
         </div>
       ) : null}
@@ -304,10 +304,14 @@ async function collectSnapshot() {
 
 /** Server-side snapshots: the server backs the school up automatically every week (Monday
  *  02:00 UTC); admins can see the snapshots, make one right now, and download them. */
-function ServerBackupCard({ online, session }) {
+function ServerBackupCard({ online, session, role }) {
   const [state, setState] = useState({ loading: true, backups: [], error: '' });
   const [busy, setBusy] = useState(false);
+  const [restoring, setRestoring] = useState(null); // backup awaiting typed confirmation
+  const [restoreText, setRestoreText] = useState('');
+  const [restoreError, setRestoreError] = useState('');
   const token = session?.token || null;
+  const canRestore = role === 'school_admin';
 
   async function load() {
     if (!token || !online) { setState({ loading: false, backups: [], error: '' }); return; }
@@ -345,6 +349,22 @@ function ServerBackupCard({ online, session }) {
     finally { setBusy(false); }
   }
 
+  // Restore the school's server data from a snapshot, then pull it down to this device.
+  async function doRestore() {
+    if (!restoring) return;
+    setBusy(true); setRestoreError('');
+    try {
+      const res = await api(`/backups/${restoring.id}/restore`, { method: 'POST', token, body: { confirm: 'RESTORE' } });
+      setState({ loading: false, backups: res.backups || [], error: '' });
+      setRestoring(null); setRestoreText('');
+      toast(`Restored ${res.restored} records from the snapshot`);
+      // Pull the restored records onto this device, then reload so every screen shows them.
+      try { await syncNow({ force: true }); } catch { /* the periodic sync will catch up */ }
+      setTimeout(() => window.location.reload(), 1200);
+    } catch (err) { setRestoreError(err.message || 'Restore failed.'); }
+    finally { setBusy(false); }
+  }
+
   const latest = state.backups[0];
   const kb = (n) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
   return (
@@ -368,6 +388,7 @@ function ServerBackupCard({ online, session }) {
             <div className="flex flex-wrap gap-2">
               <button type="button" className="btn-primary btn-sm" onClick={createNow} disabled={busy || !token}>{busy ? <Spinner /> : <CloudUpload className="size-4" />}Back up now</button>
               {latest ? <button type="button" className="btn-secondary btn-sm" onClick={() => download(latest)} disabled={busy || !token}><Download className="size-4" />Download latest</button> : null}
+              {latest && canRestore ? <button type="button" className="btn-secondary btn-sm text-gold-700 dark:text-gold-400" onClick={() => { setRestoring(latest); setRestoreText(''); setRestoreError(''); }} disabled={busy || !token}><RotateCcw className="size-4" />Restore…</button> : null}
             </div>
             {state.backups.length > 1 ? (
               <details className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -376,17 +397,40 @@ function ServerBackupCard({ online, session }) {
                   {state.backups.map((b) => (
                     <li key={b.id} className="flex items-center justify-between gap-2">
                       <span>{new Date(b.created_at).toLocaleString()} · {b.record_count} records · {kb(b.size)}</span>
-                      <button type="button" className="btn-ghost btn-sm" onClick={() => download(b)} disabled={busy || !token}><Download className="size-3.5" /></button>
+                      <span className="flex shrink-0">
+                        <button type="button" className="btn-ghost btn-sm" onClick={() => download(b)} disabled={busy || !token} title="Download"><Download className="size-3.5" /></button>
+                        {canRestore ? <button type="button" className="btn-ghost btn-sm" onClick={() => { setRestoring(b); setRestoreText(''); setRestoreError(''); }} disabled={busy || !token} title="Restore the school from this snapshot"><RotateCcw className="size-3.5" /></button> : null}
+                      </span>
                     </li>
                   ))}
                 </ul>
               </details>
             ) : null}
             <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-              Server snapshots are stored unencrypted on the server so they can be restored by the platform team — they include staff accounts. Device backups below are encrypted and private to you.
+              Server snapshots are stored unencrypted on the server — they include staff accounts so everything can be brought back. Restoring first takes a snapshot of the current state, so it can always be undone. Device backups below are encrypted and private to you.
             </p>
           </div>
         )}
+      {restoring ? (
+        <Modal open onClose={() => setRestoring(null)} title="Restore from server snapshot" subtitle={new Date(restoring.created_at).toLocaleString()} size="sm"
+          footer={<>
+            <button type="button" className="btn-secondary" onClick={() => setRestoring(null)} disabled={busy}>Cancel</button>
+            <button type="button" className="btn-primary" onClick={doRestore} disabled={busy || restoreText.trim().toUpperCase() !== 'RESTORE'}>{busy ? <Spinner /> : <RotateCcw className="size-4" />}Restore now</button>
+          </>}>
+          <div className="space-y-3 text-sm leading-relaxed text-zinc-600 dark:text-zinc-300">
+            {restoreError ? <Banner tone="danger">{restoreError}</Banner> : null}
+            <p>This writes the snapshot&rsquo;s <strong>{restoring.record_count} records</strong> back to the school on the server. Every device then syncs them down.</p>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>Everything in the snapshot comes back as it was then — including staff accounts and their passwords.</li>
+              <li>Records created <em>after</em> the snapshot are kept, not deleted.</li>
+              <li>A snapshot of the <strong>current state is taken first</strong>, so this can be undone.</li>
+            </ul>
+            <Field label="Type RESTORE to confirm">
+              <Input autoFocus value={restoreText} onChange={(e) => setRestoreText(e.target.value)} placeholder="RESTORE" autoCapitalize="characters" />
+            </Field>
+          </div>
+        </Modal>
+      ) : null}
     </Card>
   );
 }
@@ -436,8 +480,19 @@ function BackupPanel({ school, user, onRestored }) {
     if (!file) return;
     try {
       const text = await file.text();
-      const envelope = parseBackup(text);
-      setPendingRestore({ envelope, fileName: file.name });
+      try {
+        const envelope = parseBackup(text);
+        setPendingRestore({ envelope, fileName: file.name });
+      } catch {
+        // Not an encrypted device backup — maybe a downloaded server snapshot (plain JSON).
+        let parsed = null;
+        try { parsed = JSON.parse(text); } catch { /* fall through */ }
+        if (parsed?.format === 'MPSERVERBACKUP' && parsed.tables && typeof parsed.tables === 'object') {
+          setPendingRestore({ snapshot: parsed, fileName: file.name, server: true });
+        } else {
+          throw new Error('That file is not a METPORTAL backup or server snapshot.');
+        }
+      }
       setRestorePass('');
     } catch (err) { setError(err.message || 'That file is not a valid backup.'); }
   }
@@ -447,7 +502,7 @@ function BackupPanel({ school, user, onRestored }) {
     if (!pendingRestore) return;
     setBusy(true);
     try {
-      const snapshot = await decryptBackup(pendingRestore.envelope, restorePass);
+      const snapshot = pendingRestore.server ? pendingRestore.snapshot : await decryptBackup(pendingRestore.envelope, restorePass);
       let applied = 0; let skipped = 0;
       for (const [table, records] of Object.entries(snapshot.tables || {})) {
         if (!SYNC_TABLES.includes(table) || !Array.isArray(records)) continue;
@@ -460,13 +515,16 @@ function BackupPanel({ school, user, onRestored }) {
             if (localMs > remoteMs) { skipped += 1; continue; }
           }
           await db.table(table).put(remote);
-          // Queue restored records so other devices get them too.
-          await db.outbox.add({ table, record_id: remote.id, op: remote.deleted_at ? 'delete' : 'put', created_at: nowISO() });
+          // Device backups queue restored records so other devices get them too. A downloaded
+          // server snapshot is loaded on THIS device only — the proper whole-school restore
+          // is the "Restore" button in Server snapshots above.
+          if (!pendingRestore.server) await db.outbox.add({ table, record_id: remote.id, op: remote.deleted_at ? 'delete' : 'put', created_at: nowISO() });
           applied += 1;
         }
       }
+      const wasServer = pendingRestore.server;
       setPendingRestore(null); setRestorePass('');
-      setStatus(`Restored ${applied} records${skipped ? ` (${skipped} newer local records were kept)` : ''}. Reloading…`);
+      setStatus(`Restored ${applied} records${skipped ? ` (${skipped} newer local records were kept)` : ''}${wasServer ? ' onto this device from the server snapshot — other devices and the server were not changed' : ''}. Reloading…`);
       toast('Restore complete');
       setTimeout(() => onRestored?.(), 900);
     } catch (err) { setError(err.message || 'Restore failed.'); }
@@ -498,7 +556,7 @@ function BackupPanel({ school, user, onRestored }) {
 
         <Card className="p-5">
           <h2 className="flex items-center gap-2 text-base font-semibold text-zinc-900 dark:text-zinc-100"><Upload className="size-5 text-gold-600" />Restore from backup</h2>
-          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Load a backup file made by this app. You will need the passphrase used when it was created.</p>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">Load a backup file made by this app, or a server snapshot downloaded above. Encrypted backups need their passphrase; server snapshots do not.</p>
           <input ref={fileRef} type="file" accept=".json,.spbackup,application/json" className="hidden" onChange={(e) => { onPickFile(e.target.files?.[0]); e.target.value = ''; }} />
           <button type="button" className="btn-secondary mt-4 w-full" onClick={() => fileRef.current?.click()}><FileJson className="size-4" />Choose backup file</button>
           <ul className="mt-4 space-y-1.5 text-xs text-zinc-500">
@@ -519,15 +577,24 @@ function BackupPanel({ school, user, onRestored }) {
       </div>
 
       {pendingRestore ? (
-        <Modal open onClose={() => setPendingRestore(null)} title="Restore backup" subtitle={pendingRestore.fileName} size="sm"
+        <Modal open onClose={() => setPendingRestore(null)} title={pendingRestore.server ? 'Restore from server snapshot' : 'Restore backup'} subtitle={pendingRestore.fileName} size="sm"
           footer={<>
             <button type="button" className="btn-secondary" onClick={() => setPendingRestore(null)} disabled={busy}>Cancel</button>
-            <button type="button" className="btn-primary" onClick={doRestore} disabled={busy || !restorePass}>{busy ? <Spinner /> : <RotateCcw className="size-4" />}Restore now</button>
+            <button type="button" className="btn-primary" onClick={doRestore} disabled={busy || (!pendingRestore.server && !restorePass)}>{busy ? <Spinner /> : <RotateCcw className="size-4" />}Restore now</button>
           </>}>
-          <p className="text-sm text-zinc-600 dark:text-zinc-300">Enter the passphrase that was used to create this backup. Mode: <strong>{restoreMode === 'merge' ? 'merge (keep newest)' : 'replace this device'}</strong>.</p>
-          <Field label="Backup passphrase" className="mt-3">
-            <Input type="password" autoFocus value={restorePass} onChange={(e) => setRestorePass(e.target.value)} placeholder="Passphrase" />
-          </Field>
+          {pendingRestore.server ? (
+            <div className="space-y-2 text-sm text-zinc-600 dark:text-zinc-300">
+              <p>This is a downloaded <strong>server snapshot</strong>{pendingRestore.snapshot?.created_at ? ` from ${new Date(pendingRestore.snapshot.created_at).toLocaleString()}` : ''}. No passphrase is needed — server snapshots are not encrypted.</p>
+              <p>It will be loaded onto <strong>this device only</strong> ({restoreMode === 'merge' ? 'keeping whichever copy of each record is newer' : 'replacing the records on this device'}). The server and other devices are not changed — to restore the whole school on the server, use &ldquo;Restore&rdquo; in Server snapshots above.</p>
+            </div>
+          ) : (
+            <>
+              <p className="text-sm text-zinc-600 dark:text-zinc-300">Enter the passphrase that was used to create this backup. Mode: <strong>{restoreMode === 'merge' ? 'merge (keep newest)' : 'replace this device'}</strong>.</p>
+              <Field label="Backup passphrase" className="mt-3">
+                <Input type="password" autoFocus value={restorePass} onChange={(e) => setRestorePass(e.target.value)} placeholder="Passphrase" />
+              </Field>
+            </>
+          )}
         </Modal>
       ) : null}
     </div>
