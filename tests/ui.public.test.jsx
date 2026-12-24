@@ -52,6 +52,8 @@ describe('public landing + results checker', () => {
     expect(document.body.textContent).toMatch(/GH₵100/);
     expect(document.body.textContent).toMatch(/0541122652/);
     expect(document.body.textContent).toMatch(/FREDRICK OFORI METTLE/);
+    expect(document.body.textContent).toMatch(/See it in action/);
+    expect(document.body.textContent).toMatch(/What schools are saying/);
     const hrefs = Array.from(document.querySelectorAll('a')).map((a) => a.getAttribute('href'));
     expect(hrefs).toContain('/login');
     expect(hrefs).toContain('/check');

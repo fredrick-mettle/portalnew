@@ -50,12 +50,22 @@ CREATE TABLE IF NOT EXISTS subscription_payments (
   recorded_by TEXT,
   created_at TIMESTAMPTZ NOT NULL
 );
+CREATE TABLE IF NOT EXISTS school_backups (
+  id TEXT PRIMARY KEY,
+  school_id TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  record_count INTEGER NOT NULL DEFAULT 0,
+  size INTEGER NOT NULL DEFAULT 0,
+  data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_backups_school ON school_backups(school_id, created_at);
 ALTER TABLE records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE server_meta ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscription_payments ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON records, server_meta, sessions, subscriptions, subscription_payments FROM anon, authenticated;
+ALTER TABLE school_backups ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON records, server_meta, sessions, subscriptions, subscription_payments, school_backups FROM anon, authenticated;
 INSERT INTO server_meta (key, value) VALUES ('seq', '0'::jsonb) ON CONFLICT (key) DO NOTHING;
 `;
 
@@ -233,6 +243,35 @@ export function createPgStore({ connectionString }) {
     async listPayments(limit = 200) {
       const res = await q().query('SELECT * FROM subscription_payments ORDER BY created_at DESC LIMIT $1', [limit]);
       return res.rows.map((row) => ({ ...row, amount: Number(row.amount), months: Number(row.months), created_at: toISO(row.created_at) }));
+    },
+
+    // ---- school backups (server-side snapshots, created by the weekly cron) ----
+    async insertBackup(b) {
+      await q().query(
+        'INSERT INTO school_backups (id, school_id, created_at, record_count, size, data) VALUES ($1, $2, $3, $4, $5, $6)',
+        [b.id, b.school_id, b.created_at, b.record_count, b.size, b.data],
+      );
+    },
+    async listBackups(schoolId = null) {
+      const res = schoolId
+        ? await q().query('SELECT id, school_id, created_at, record_count, size FROM school_backups WHERE school_id = $1 ORDER BY created_at DESC', [schoolId])
+        : await q().query('SELECT id, school_id, created_at, record_count, size FROM school_backups ORDER BY created_at DESC');
+      return res.rows.map((row) => ({ ...row, record_count: Number(row.record_count), size: Number(row.size), created_at: toISO(row.created_at) }));
+    },
+    async getBackup(id) {
+      const res = await q().query('SELECT id, school_id, created_at, record_count, size, data FROM school_backups WHERE id = $1', [id]);
+      if (!res.rows.length) return null;
+      const row = res.rows[0];
+      return { ...row, record_count: Number(row.record_count), size: Number(row.size), created_at: toISO(row.created_at) };
+    },
+    async deleteBackup(id) {
+      await q().query('DELETE FROM school_backups WHERE id = $1', [id]);
+    },
+    async pruneBackups(schoolId, keep = 8) {
+      const res = await q().query('SELECT id FROM school_backups WHERE school_id = $1 ORDER BY created_at DESC', [schoolId]);
+      const extra = res.rows.slice(Math.max(0, keep));
+      for (const r of extra) await q().query('DELETE FROM school_backups WHERE id = $1', [r.id]);
+      return extra.length;
     },
 
     // ---- transactions ----

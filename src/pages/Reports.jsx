@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  FileText, Printer, Table2, CalendarRange, GraduationCap, Users, Palette, CheckSquare, Square,
+  FileText, Printer, Table2, CalendarRange, GraduationCap, Users, Palette, CheckSquare, Square, MessageCircle,
 } from 'lucide-react';
 import { useApp } from '../ui/context.js';
 import {
@@ -22,6 +22,8 @@ import { attendanceTotals } from '../lib/calc/attendance.js';
 import { contentForPosition } from './reportTemplate.js';
 import { ReportCard } from './ReportCard.jsx';
 import { fitReportCardsToOneSheet } from '../lib/printFit.js';
+import { reportShareMessage, checkerUrl, shareOnWhatsApp } from '../lib/share.js';
+import ResultsReadyBanner from '../ui/ResultsReadyBanner.jsx';
 
 /** Wait for fonts and images inside a print portal to load, then open the print dialog.
  *  Falls back to a short timeout so printing is never blocked. */
@@ -119,6 +121,7 @@ export default function Reports() {
   return (
     <div>
       <PageHeader title="Report cards" icon={FileText} subtitle="Preview, edit the template, and print single cards or a whole class as PDF." />
+      <ResultsReadyBanner school={school} role={role} className="mb-4" />
       <Tabs className="mb-4" value={tab} onChange={setTab} tabs={tabs} />
       {tab === 'cards' ? <CardsTab school={school} year={year} classes={myClasses} terms={yearTermList} role={role} user={user} /> : null}
       {tab === 'broadsheet' ? <BroadsheetPrintTab school={school} year={year} classes={myClasses} terms={yearTermList} /> : null}
@@ -149,6 +152,21 @@ function CardsTab({ school, year, classes, terms, role, user }) {
 
   if (classes.length === 0) {
     return <Card><EmptyState icon={FileText} title="No classes available" hint={role === 'class_teacher' ? 'No class is assigned to you yet.' : 'Add classes in Settings.'} /></Card>;
+  }
+
+  // WhatsApp the selected student's result summary to their guardian (or pick a chat).
+  function shareStudent() {
+    if (!data || !studentId) return;
+    const student = data.students.find((s) => s.id === studentId);
+    if (!student) return;
+    const broadsheet = classBroadsheet({ students: data.students, scoresByStudent: data.byStudent, subjects: data.subjects, weights: config?.weights, scale: config?.scale });
+    const row = broadsheet.find((r) => r.student.id === student.id);
+    const message = reportShareMessage({
+      schoolName: school?.name, studentName: student.name, termName: term?.name, yearName: year?.name,
+      average: row?.average ?? null, position: row?.position ?? null, classSize: row?.classSize || data.students.length,
+      grade: row?.grade || '', url: checkerUrl(),
+    });
+    shareOnWhatsApp(student.guardian_phone || '', message);
   }
 
   async function openPrint(which) {
@@ -205,6 +223,11 @@ function CardsTab({ school, year, classes, terms, role, user }) {
             <button type="button" className="btn-primary w-full" onClick={() => openPrint(mode)} disabled={!data || (mode === 'single' && !studentId) || !data?.students?.length}>
               <Printer className="size-4" />Print {mode === 'class' ? `${data?.students?.length || 0} report cards` : 'report card'}
             </button>
+            {mode === 'single' ? (
+              <button type="button" className="btn-secondary w-full" onClick={shareStudent} disabled={!data || !studentId}>
+                <MessageCircle className="size-4" />Send result on WhatsApp
+              </button>
+            ) : null}
             {term?.locked ? <p className="text-center text-xs text-zinc-500">Term is locked — cards will use the saved results.</p> : null}
           </div>
         </Card>

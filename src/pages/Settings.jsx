@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Settings as SettingsIcon, School, Users, CalendarRange, SlidersHorizontal, Palette, Plus, Trash2, Upload, Pencil,
-  UserPlus, KeyRound, BookOpen, Check, SearchCheck, Copy, ExternalLink,
+  UserPlus, KeyRound, BookOpen, Check, SearchCheck, Copy, ExternalLink, GraduationCap, MessageCircle, CalendarClock,
 } from 'lucide-react';
 import { useApp } from '../ui/context.js';
 import {
@@ -17,8 +17,12 @@ import { update, softDelete, saveSetting, getSetting, update as repoUpdate } fro
 import {
   createYear, setCurrentYear, createClass, createSubject, offerSubjects, assignTeacher, saveWeights, saveGradeScale,
   updateSchoolProfile, createStaff, updateStaff, setStaffPassword, deactivateStaff, reactivateStaff, saveSetupDefaults,
+  rolloverYear,
 } from '../db/school.js';
 import { LEVELS } from '../../shared/constants.js';
+import { nextYearName, buildRolloverPlan, levelName } from '../lib/calc/rollover.js';
+import { whatsappLink } from '../lib/calc/messages.js';
+import { checkerInviteMessage, shareOnWhatsApp } from '../lib/share.js';
 import { validateScale, isValidWeights, round2 } from '../lib/calc/grading.js';
 import { resizeImageFile } from '../lib/image.js';
 import { LANGUAGES } from '../i18n/translations.js';
@@ -169,6 +173,9 @@ function ResultsCheckerCard({ school, canEdit }) {
                 <code className="rounded-lg bg-white px-2.5 py-1.5 text-xs font-semibold text-brand-900 dark:bg-zinc-900 dark:text-brand-200">{link}</code>
                 <button type="button" className="btn-secondary btn-sm" onClick={() => { navigator.clipboard?.writeText(link).then(() => toast('Link copied')).catch(() => toast('Copy failed — select the link manually', 'error')); }}>
                   <Copy className="size-3.5" />Copy
+                </button>
+                <button type="button" className="btn-secondary btn-sm" onClick={() => shareOnWhatsApp('', checkerInviteMessage({ schoolName: school.name, url: link }))}>
+                  <MessageCircle className="size-3.5" />WhatsApp
                 </button>
                 <a href={link} target="_blank" rel="noreferrer" className="btn-ghost btn-sm"><ExternalLink className="size-3.5" />Open</a>
               </div>
@@ -357,6 +364,7 @@ function AcademicTab({ school, canEdit, role, me }) {
   const [newClass, setNewClass] = useState({ level: 'b1', name: '', classTeacherId: '' });
   const [newSubject, setNewSubject] = useState({ name: '', shortName: '' });
   const [manageClass, setManageClass] = useState(null);
+  const [rolloverOpen, setRolloverOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const isClassTeacher = role === 'class_teacher';
@@ -382,6 +390,15 @@ function AcademicTab({ school, canEdit, role, me }) {
               catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
             }}><Plus className="size-4" />Add year</button>
             {year && !year.is_current ? <button type="button" className="btn-ghost" onClick={async () => { await setCurrentYear(school.id, year.id); toast(`${year.name} is now the current year`); }}>Make {year.name} current</button> : null}
+          </div>
+        ) : null}
+        {canEdit && current && yearClasses(classes, current.id).length > 0 ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gold-300 bg-gold-200/40 px-4 py-3 dark:border-gold-500/40 dark:bg-gold-500/10">
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-zinc-50"><GraduationCap className="size-4" />Finished with {current.name}?</p>
+              <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">Start the next academic year in one click: new terms, new classes, and every student promoted (JHS 3 graduates). This year's results stay untouched.</p>
+            </div>
+            <button type="button" className="btn-gold shrink-0" onClick={() => setRolloverOpen(true)}><CalendarClock className="size-4" />Start {nextYearName(current.name) || 'next year'}</button>
           </div>
         ) : null}
       </Card>
@@ -465,7 +482,105 @@ function AcademicTab({ school, canEdit, role, me }) {
       {manageClass && year ? (
         <ClassManageModal school={school} year={year} klass={manageClass} subjects={subjects || []} classSubjects={classSubjects || []} staff={staff || []} assignments={assignments || []} canEdit={canEdit} onClose={() => setManageClass(null)} />
       ) : null}
+      {rolloverOpen && current ? (
+        <RolloverModal school={school} fromYear={current} classes={yearClasses(classes, current.id)} years={years || []} onClose={() => setRolloverOpen(false)} />
+      ) : null}
     </div>
+  );
+}
+
+/** One-click academic-year rollover: preview the promotion, then create the next year. */
+function RolloverModal({ school, fromYear, classes, years, onClose }) {
+  const [name, setName] = useState(() => nextYearName(fromYear.name) || '');
+  const [destinations, setDestinations] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState(null);
+
+  // Active students per class this year.
+  const counts = useLiveQuery(async () => {
+    const [enrollments, students] = await Promise.all([db.enrollments.toArray(), db.students.toArray()]);
+    const liveStudents = new Set(students.filter((s) => !s.deleted_at && s.school_id === school.id).map((s) => s.id));
+    const out = {};
+    for (const c of classes) {
+      out[c.id] = new Set(enrollments.filter((e) => !e.deleted_at && e.year_id === fromYear.id && e.class_id === c.id && e.status !== 'left' && liveStudents.has(e.student_id)).map((e) => e.student_id)).size;
+    }
+    return out;
+  }, [school.id, fromYear.id, classes.length]) || {};
+
+  const plan = useMemo(() => buildRolloverPlan({ classes, counts, destinations }), [classes, counts, destinations]);
+  const nameTaken = years.some((y) => !y.deleted_at && y.name.toLowerCase() === name.trim().toLowerCase());
+
+  async function run() {
+    setBusy(true); setError('');
+    try {
+      const summary = await rolloverYear(school.id, { fromYearId: fromYear.id, name: name.trim(), destinations });
+      setResult(summary);
+      toast(`${summary.year.name} started — ${summary.promoted} promoted, ${summary.graduated} graduated`);
+    } catch (err) { setError(err.message || 'Could not start the new year.'); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={`Start ${name.trim() || 'the new year'}`} subtitle={`Promote students from ${fromYear.name} in one click.`} size="lg">
+      {result ? (
+        <div className="space-y-4">
+          <Banner tone="success" title={`${result.year.name} is ready`}>
+            Created {result.terms.length} terms and {result.classesCreated} classes, promoted {result.promoted} student{result.promoted === 1 ? '' : 's'}
+            {result.graduated ? ` and graduated ${result.graduated}` : ''}. It is now the current year — {fromYear.name} and all its results are kept for the record.
+          </Banner>
+          <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-xl border border-cream-300 p-3 text-sm dark:border-zinc-800">
+            {result.perClass.map((r) => (
+              <p key={r.name} className="text-zinc-700 dark:text-zinc-200"><span className="font-semibold">{r.name}</span> → {r.to}: {r.promoted ? `${r.promoted} promoted` : ''}{r.promoted && r.graduated ? ', ' : ''}{r.graduated ? `${r.graduated} graduated` : ''}{!r.promoted && !r.graduated ? 'no students' : ''}</p>
+            ))}
+          </div>
+          <div className="flex justify-end"><button type="button" className="btn-primary" onClick={onClose}><Check className="size-4" />Done</button></div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {error ? <Banner tone="danger">{error}</Banner> : null}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="New year name" required hint={nameTaken ? 'This year already exists.' : undefined}>
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. 2027/2028" />
+            </Field>
+            <div className="flex items-end">
+              <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">Creates Term 1–3, makes the year current, and copies each class's subjects so score entry works from day one. Class names and teachers are kept where possible.</p>
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Where each class goes</p>
+            <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+              {plan.rows.map((row) => (
+                <div key={row.classId} className="flex flex-wrap items-center gap-3 rounded-xl border border-cream-300 px-3 py-2 dark:border-zinc-800">
+                  <div className="min-w-32 flex-1">
+                    <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">{row.name}</p>
+                    <p className="text-xs text-zinc-500">{row.count} student{row.count === 1 ? '' : 's'}</p>
+                  </div>
+                  <span className="text-zinc-400">→</span>
+                  <Select value={row.destination} onChange={(e) => setDestinations((d) => ({ ...d, [row.classId]: e.target.value }))} className="w-48">
+                    {LEVELS.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                    <option value="graduate">Graduate (completed)</option>
+                  </Select>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <Banner tone="info">
+            {plan.promoted} student{plan.promoted === 1 ? '' : 's'} will be promoted and {plan.graduating} will graduate.
+            {' '}Next year will have {plan.nextLevels.length} classes. Old report cards, broadsheets and this year's results stay exactly as they are.
+          </Banner>
+
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+            <button type="button" className="btn-primary" onClick={run} disabled={busy || !name.trim() || nameTaken || plan.rows.length === 0}>
+              {busy ? <Spinner /> : <GraduationCap className="size-4" />}Start {name.trim() || 'new year'}
+            </button>
+          </div>
+        </div>
+      )}
+    </Modal>
   );
 }
 

@@ -100,6 +100,74 @@ export default function Landing() {
         </div>
       </section>
 
+      {/* Product preview — drawn with plain markup so it stays sharp offline */}
+      <section className="mx-auto max-w-5xl px-4 pb-12 sm:px-6">
+        <h2 className="mb-2 text-center font-display text-2xl font-bold text-brand-900 dark:text-brand-100">See it in action</h2>
+        <p className="mb-6 text-center text-sm text-zinc-600 dark:text-zinc-300">A terminal report card printed on one A4 sheet — and the same result on a parent&rsquo;s phone.</p>
+        <div className="grid items-start gap-6 lg:grid-cols-[1.4fr_1fr]">
+          {/* Mini report card */}
+          <div className="card mx-auto w-full max-w-md overflow-hidden p-0" role="img" aria-label="Example terminal report card">
+            <div className="bg-brand-800 px-5 py-3 text-center text-white dark:bg-brand-900">
+              <p className="font-display text-base font-bold">SUNRISE BASIC SCHOOL</p>
+              <p className="text-[11px] text-brand-100">Motto: Knowledge is light · TERMINAL REPORT</p>
+            </div>
+            <div className="p-4 text-xs">
+              <div className="mb-3 flex flex-wrap justify-between gap-2">
+                <div>
+                  <p className="font-display text-sm font-bold text-zinc-900 dark:text-zinc-50">Ama Serwaa Mensah</p>
+                  <p className="text-zinc-500 dark:text-zinc-400">Basic 4 · Term 1, 2026/2027 · Position 3rd of 28</p>
+                </div>
+                <div className="flex gap-1.5">
+                  <span className="rounded-lg bg-cream-100 px-2 py-1 font-semibold text-brand-900 dark:bg-zinc-800 dark:text-brand-200">Avg 72.4%</span>
+                  <span className="rounded-lg bg-gold-200 px-2 py-1 font-semibold text-brand-950 dark:bg-gold-500/20 dark:text-gold-300">Grade 2</span>
+                </div>
+              </div>
+              <table className="w-full text-left">
+                <thead>
+                  <tr className="bg-cream-100 text-[10px] uppercase tracking-wide text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
+                    <th className="px-2 py-1.5 font-semibold">Subject</th><th className="px-1.5 py-1.5 text-center font-semibold">Class</th><th className="px-1.5 py-1.5 text-center font-semibold">Exam</th><th className="px-1.5 py-1.5 text-center font-semibold">Total</th><th className="px-1.5 py-1.5 text-center font-semibold">Grade</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-cream-300/60 dark:divide-zinc-800">
+                  {[['English Language', '38', '67', '52.5', '3'], ['Mathematics', '41', '70', '55.5', '3'], ['Integrated Science', '44', '78', '61.0', '2'], ['Social Studies', '40', '74', '57.0', '3']].map((r) => (
+                    <tr key={r[0]}><td className="px-2 py-1.5 font-medium text-zinc-800 dark:text-zinc-100">{r[0]}</td><td className="px-1.5 py-1.5 text-center">{r[1]}</td><td className="px-1.5 py-1.5 text-center">{r[2]}</td><td className="px-1.5 py-1.5 text-center font-bold">{r[3]}</td><td className="px-1.5 py-1.5 text-center font-semibold">{r[4]}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="mt-3 grid grid-cols-3 gap-1.5 text-center">
+                <span className="rounded-lg bg-cream-100 px-1 py-1.5 dark:bg-zinc-800"><span className="block text-[9px] uppercase tracking-wide text-zinc-500">Attendance</span><span className="font-bold text-zinc-800 dark:text-zinc-100">58/61</span></span>
+                <span className="rounded-lg bg-cream-100 px-1 py-1.5 dark:bg-zinc-800"><span className="block text-[9px] uppercase tracking-wide text-zinc-500">Conduct</span><span className="font-bold text-zinc-800 dark:text-zinc-100">Excellent</span></span>
+                <span className="rounded-lg bg-cream-100 px-1 py-1.5 dark:bg-zinc-800"><span className="block text-[9px] uppercase tracking-wide text-zinc-500">Fees</span><span className="font-bold text-brand-700 dark:text-brand-300">Paid</span></span>
+              </div>
+              <p className="mt-2 text-[10px] italic text-zinc-500 dark:text-zinc-400">&ldquo;A very steady term. Keep reading every day.&rdquo; — Class Teacher</p>
+            </div>
+          </div>
+          {/* Mini phone: parent checker */}
+          <div className="mx-auto w-full max-w-[260px]" role="img" aria-label="Example of the parent results checker on a phone">
+            <div className="rounded-[2rem] border-4 border-zinc-800 bg-white p-3 shadow-pop dark:border-zinc-700 dark:bg-zinc-900">
+              <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+              <p className="text-center font-display text-sm font-bold text-brand-900 dark:text-brand-100">Check exam results</p>
+              <div className="mt-2 space-y-1.5 text-[10px]">
+                <div className="rounded-lg border border-zinc-200 px-2 py-1.5 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300">Sunrise Basic School ▾</div>
+                <div className="rounded-lg border border-zinc-200 px-2 py-1.5 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300">Index no.: SBS-014</div>
+                <div className="rounded-lg border border-zinc-200 px-2 py-1.5 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300">Date of birth: 12/05/2016</div>
+                <div className="rounded-lg bg-brand-700 py-1.5 text-center font-semibold text-white">Check result</div>
+                <div className="mt-2 rounded-xl bg-cream-100 p-2 dark:bg-zinc-800">
+                  <p className="text-xs font-bold text-zinc-900 dark:text-zinc-50">Ama Serwaa Mensah</p>
+                  <p className="text-[9px] text-zinc-500 dark:text-zinc-400">Basic 4 · Term 1, 2026/2027</p>
+                  <div className="mt-1.5 flex justify-between text-center">
+                    <span><span className="block text-[8px] uppercase text-zinc-500">Average</span><span className="font-bold text-brand-900 dark:text-brand-100">72.4%</span></span>
+                    <span><span className="block text-[8px] uppercase text-zinc-500">Position</span><span className="font-bold text-brand-900 dark:text-brand-100">3rd</span></span>
+                    <span><span className="block text-[8px] uppercase text-zinc-500">Fees</span><span className="font-bold text-brand-700 dark:text-brand-300">Paid</span></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">Parents see the result on any phone — no account needed.</p>
+          </div>
+        </div>
+      </section>
+
       {/* How it works */}
       <section className="border-y border-cream-300/70 bg-white/60 py-12 dark:border-zinc-800 dark:bg-zinc-900/40">
         <div className="mx-auto max-w-5xl px-4 sm:px-6">
@@ -113,6 +181,24 @@ export default function Landing() {
               </div>
             ))}
           </div>
+        </div>
+      </section>
+
+      {/* Testimonials. SAMPLE quotes — replace with real feedback from schools before
+          running ads; keep the same markup and length. */}
+      <section className="mx-auto max-w-5xl px-4 pt-12 sm:px-6">
+        <h2 className="mb-6 text-center font-display text-2xl font-bold text-brand-900 dark:text-brand-100">What schools are saying</h2>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[
+            { quote: 'Report cards used to take us a whole week of the holidays. Now I print a whole class in one evening.', who: 'Headteacher', where: 'Private basic school, Kumasi' },
+            { quote: 'When the network is down, we still enter scores and attendance. Everything syncs when it comes back.', who: 'School administrator', where: 'Private basic school, Accra' },
+            { quote: 'Parents no longer queue in my office to ask for results — they check on their phones.', who: 'Headteacher', where: 'Private basic school, Central Region' },
+          ].map((t) => (
+            <figure key={t.who + t.where} className="card flex flex-col p-5">
+              <blockquote className="flex-1 text-sm leading-relaxed text-zinc-700 dark:text-zinc-200">&ldquo;{t.quote}&rdquo;</blockquote>
+              <figcaption className="mt-3 text-xs text-zinc-500 dark:text-zinc-400"><span className="font-semibold text-zinc-700 dark:text-zinc-200">{t.who}</span> · {t.where}</figcaption>
+            </figure>
+          ))}
         </div>
       </section>
 

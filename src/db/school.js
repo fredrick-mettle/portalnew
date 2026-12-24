@@ -6,6 +6,7 @@ import {
   DEFAULT_GRADE_SCALE, DEFAULT_SCORE_WEIGHTS, LEVELS, DEFAULT_SUBJECTS, DAYS,
 } from '../../shared/constants.js';
 import { DEFAULT_MESSAGE_TEMPLATES } from '../lib/calc/messages.js';
+import { buildRolloverPlan, levelName } from '../lib/calc/rollover.js';
 import { hashPassword } from '../../shared/password.js';
 
 export const DEFAULT_SETUP = {
@@ -269,4 +270,99 @@ export async function promoteClass({ schoolId, fromClass, toYearId, studentIds, 
     }
   }
   return { targetClass, repeatClass, promoted, repeated, completed, nextLevel: next };
+}
+
+// ---------- Academic-year rollover (one click: "Start 2027/2028") ----------
+
+/**
+ * Start a new academic year and promote everybody in one go.
+ * - Creates the year with Term 1-3 and makes it current (the old year is kept untouched,
+ *   so last year's results and report cards stay exactly as they are).
+ * - Creates one class per level for the new year (same names/teachers where possible) and
+ *   copies the subjects offered, so teachers can start entering scores immediately.
+ * - Promotes students class by class. destinations maps fromClassId -> next level id or
+ *   'graduate'; missing entries use the default progression (kg1 -> kg2 -> ... -> b9,
+ *   JHS 3 graduates). Graduating students are marked 'completed'.
+ * Returns a summary of everything that happened.
+ */
+export async function rolloverYear(schoolId, { fromYearId, name, destinations = {} }) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName) throw new Error('Give the new year a name, e.g. 2027/2028.');
+  const years = (await db.academicYears.toArray()).filter((y) => !y.deleted_at && y.school_id === schoolId);
+  if (years.some((y) => y.name.toLowerCase() === cleanName.toLowerCase())) {
+    throw new Error(`${cleanName} already exists. Pick another name or open that year instead.`);
+  }
+  const fromYear = years.find((y) => y.id === fromYearId);
+  if (!fromYear) throw new Error('Current year not found.');
+
+  const fromClasses = (await db.classes.toArray()).filter((c) => !c.deleted_at && c.school_id === schoolId && c.year_id === fromYearId)
+    .sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+  if (fromClasses.length === 0) throw new Error(`${fromYear.name} has no classes to promote from.`);
+  const plan = buildRolloverPlan({ classes: fromClasses, destinations });
+
+  // 1. New year + 3 terms (also flips is_current on the old year).
+  const { year, terms } = await createYear(schoolId, { name: cleanName, makeCurrent: true });
+
+  // 2. One new class per level. Reuse the name/teacher of the matching old class when there
+  //    is exactly one class at that level; otherwise fall back to the standard level name.
+  const oldClassSubjects = (await db.classSubjects.toArray()).filter((cs) => !cs.deleted_at);
+  const newClassByLevel = new Map();
+  const classesCreated = [];
+  for (const levelId of plan.nextLevels) {
+    const levelInfo = LEVELS.find((l) => l.id === levelId);
+    const sameLevel = fromClasses.filter((c) => c.level === levelId);
+    const donor = sameLevel[0]
+      || fromClasses.find((c) => (plan.rows.find((r) => r.classId === c.id)?.destination) === levelId)
+      || null;
+    const created = await createClass(schoolId, {
+      yearId: year.id,
+      level: levelId,
+      name: sameLevel.length === 1 ? sameLevel[0].name : (levelInfo?.name || levelId),
+      order: levelInfo?.order ?? 99,
+      classTeacherId: sameLevel.length === 1 ? (sameLevel[0].class_teacher_id || null) : null,
+    });
+    newClassByLevel.set(levelId, created);
+    classesCreated.push(created);
+    // Copy the subjects offered, so score entry works on day one.
+    if (donor) {
+      const subjectIds = oldClassSubjects.filter((cs) => cs.class_id === donor.id).map((cs) => cs.subject_id);
+      if (subjectIds.length) await offerSubjects(schoolId, created.id, subjectIds);
+    }
+  }
+
+  // 3. Promote students class by class.
+  const enrollments = (await db.enrollments.toArray()).filter((e) => !e.deleted_at && e.year_id === fromYearId);
+  const studentsById = new Map((await db.students.toArray()).map((s) => [s.id, s]));
+  const existingNew = (await db.enrollments.toArray()).filter((e) => !e.deleted_at && e.year_id === year.id);
+  const have = new Set(existingNew.map((e) => `${e.class_id}|${e.student_id}`));
+  const perClass = [];
+  let promoted = 0; let graduated = 0;
+  for (const row of plan.rows) {
+    const classEnrollments = enrollments.filter((e) => e.class_id === row.classId && e.status !== 'left');
+    let classPromoted = 0; let classGraduated = 0;
+    for (const enrollment of classEnrollments) {
+      const student = studentsById.get(enrollment.student_id);
+      if (!student || student.deleted_at) continue;
+      if (row.destination === 'graduate') {
+        await update('students', student.id, { status: 'completed' });
+        await update('enrollments', enrollment.id, { status: 'completed', promoted_to_class_id: null });
+        classGraduated += 1; graduated += 1;
+      } else {
+        const target = newClassByLevel.get(row.destination);
+        const key = `${target.id}|${student.id}`;
+        if (!have.has(key)) {
+          have.add(key);
+          await create('enrollments', schoolId, {
+            year_id: year.id, class_id: target.id, student_id: student.id,
+            status: 'active', promoted_from_class_id: row.classId,
+          });
+        }
+        await update('enrollments', enrollment.id, { status: 'promoted', promoted_to_class_id: target.id });
+        classPromoted += 1; promoted += 1;
+      }
+    }
+    perClass.push({ name: row.name, promoted: classPromoted, graduated: classGraduated, to: levelName(row.destination) });
+  }
+
+  return { year, terms, classesCreated: classesCreated.length, promoted, graduated, perClass };
 }

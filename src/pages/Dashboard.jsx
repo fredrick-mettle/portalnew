@@ -14,6 +14,7 @@ import { currentYear, yearClasses, yearTerms, sortedBy, sum } from '../db/useLiv
 import { formatMoney, collectionSummary, structureTotal } from '../lib/calc/fees.js';
 import { attendanceTotals, todayISO } from '../lib/calc/attendance.js';
 import { getSetting } from '../db/repo.js';
+import ResultsReadyBanner from '../ui/ResultsReadyBanner.jsx';
 
 export default function Dashboard() {
   const { user, school, role, online, syncState } = useApp();
@@ -145,6 +146,8 @@ export default function Dashboard() {
       {role === 'class_teacher' && myClassIds.size === 0 ? (
         <Banner tone="info" title="No class assigned to you yet">Ask the school admin to assign you as class teacher for your class in Settings → Teachers &amp; staff.</Banner>
       ) : null}
+
+      <ResultsReadyBanner school={school} role={role} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={t('dashboard.students')} value={activeStudents.length} icon={GraduationCap} tone="green" sub={`${enrollments.filter((e) => e.year_id === year?.id).length} enrolled this year`} />
