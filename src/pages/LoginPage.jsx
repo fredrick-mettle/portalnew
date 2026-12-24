@@ -1,6 +1,7 @@
 // Sign-in and school registration. Works offline with a previously used account.
 import { useState } from 'react';
-import { BookOpen, Eye, EyeOff, LogIn, School, WifiOff, UserPlus, Languages, Sparkles } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { BookOpen, Eye, EyeOff, LogIn, School, WifiOff, UserPlus, Languages, Sparkles, SearchCheck } from 'lucide-react';
 import { useApp } from '../ui/context.js';
 import { useT, setPrefs } from '../ui/usePrefs.js';
 import { LANGUAGES } from '../i18n/translations.js';
@@ -15,7 +16,9 @@ export default function LoginPage() {
   const { login, online, enterDemo } = useApp();
   const [demoBusy, setDemoBusy] = useState(false);
   const { t, prefs } = useT();
-  const [mode, setMode] = useState('signin'); // 'signin' | 'register'
+  const [mode, setMode] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get('mode') === 'register' ? 'register' : 'signin'; } catch { return 'signin'; }
+  }); // 'signin' | 'register'
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
@@ -167,6 +170,11 @@ export default function LoginPage() {
             <p className="mt-2 text-center text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
               Loads a sample school with students, scores, fees and report cards. It stays on this device only and never syncs.
             </p>
+          </div>
+
+          <div className="mt-4 flex items-center justify-center gap-4 text-xs">
+            <Link to="/" className="font-medium text-brand-800 hover:underline dark:text-brand-300">← About METPORTAL</Link>
+            <Link to="/check" className="flex items-center gap-1 font-medium text-brand-800 hover:underline dark:text-brand-300"><SearchCheck className="size-3.5" />Check exam results</Link>
           </div>
         </div>
       </div>

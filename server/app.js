@@ -3,6 +3,7 @@
 import express from 'express';
 import { authRouter } from './routes/auth.js';
 import { syncRouter } from './routes/sync.js';
+import { publicRouter } from './routes/public.js';
 import { subscriptionRouter, adminRouter } from './routes/subscription.js';
 import { attachUser } from './middleware.js';
 import { getStore } from './db.js';
@@ -66,6 +67,9 @@ export function createApiApp() {
       return res.status(info.ok ? 200 : 503).json({ ok: info.ok, name: 'METPORTAL API', time: new Date().toISOString(), lines: info.lines });
     }).catch(next);
   });
+
+  // Public (no-login) endpoints: school list + parent results checker.
+  app.use('/api/public', publicRouter);
 
   app.use('/api', attachUser);
   app.use('/api/auth', authRouter);

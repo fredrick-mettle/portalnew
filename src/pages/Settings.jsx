@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Settings as SettingsIcon, School, Users, CalendarRange, SlidersHorizontal, Palette, Plus, Trash2, Upload, Pencil,
-  UserPlus, KeyRound, BookOpen, Check,
+  UserPlus, KeyRound, BookOpen, Check, SearchCheck, Copy, ExternalLink,
 } from 'lucide-react';
 import { useApp } from '../ui/context.js';
 import {
@@ -92,8 +92,9 @@ function ProfileTab({ school, canEdit }) {
   }
 
   return (
-    <Card className="p-5">
-      <form onSubmit={save} className="space-y-4">
+    <div className="space-y-4">
+      <Card className="p-5">
+        <form onSubmit={save} className="space-y-4">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           <div className="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-zinc-300 bg-cream-100 dark:border-zinc-700 dark:bg-zinc-800">
             {form.logo ? <img src={form.logo} alt="School logo" className="size-full object-cover" /> : <School className="size-8 text-zinc-400" />}
@@ -119,9 +120,72 @@ function ProfileTab({ school, canEdit }) {
           <Field label="Email"><Input type="email" value={form.email} disabled={!canEdit} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} /></Field>
           <Field label="Address" className="sm:col-span-2"><Input value={form.address} disabled={!canEdit} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} /></Field>
         </div>
-        {error ? <Banner tone="danger">{error}</Banner> : null}
-        {canEdit ? <div className="flex justify-end"><button type="submit" className="btn-primary" disabled={saving}>{saving ? <Spinner /> : null}Save profile</button></div> : <p className="text-xs text-zinc-500">Only school admins and headteachers can edit the school profile.</p>}
-      </form>
+          {error ? <Banner tone="danger">{error}</Banner> : null}
+          {canEdit ? <div className="flex justify-end"><button type="submit" className="btn-primary" disabled={saving}>{saving ? <Spinner /> : null}Save profile</button></div> : <p className="text-xs text-zinc-500">Only school admins and headteachers can edit the school profile.</p>}
+        </form>
+      </Card>
+      <ResultsCheckerCard school={school} canEdit={canEdit} />
+    </div>
+  );
+}
+
+// ---------- Public results checker (parents) ----------
+
+function ResultsCheckerCard({ school, canEdit }) {
+  const [enabled, setEnabled] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    getSetting(school.id, 'results_checker', { enabled: false }).then((v) => { if (alive) setEnabled(Boolean(v?.enabled)); });
+    return () => { alive = false; };
+  }, [school.id]);
+
+  async function toggle(on) {
+    setBusy(true);
+    try {
+      await saveSetting(school.id, 'results_checker', { enabled: on });
+      setEnabled(on);
+      toast(on ? 'Parent results checker is ON' : 'Parent results checker is OFF');
+    } catch (err) { toast(err.message || 'Could not save.', 'error'); }
+    finally { setBusy(false); }
+  }
+
+  const link = `${window.location.origin}/check`;
+  return (
+    <Card className="p-5">
+      <CardHeader className="!border-0 !px-0 !pb-3"
+        title={<span className="flex items-center gap-2"><SearchCheck className="size-4" />Public results checker</span>}
+        subtitle="Let parents check their ward's results online, without an account. Only schools with this switched on appear on the checker page." />
+      {enabled === null ? <Spinner /> : (
+        <div className="space-y-3">
+          <div className="flex items-center gap-3">
+            <Switch checked={enabled} onChange={toggle} disabled={!canEdit || busy} label="Public results checker" />
+            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-200">{enabled ? 'Parents can check results online' : 'Results checking is off'}</span>
+          </div>
+          {enabled ? (
+            <div className="rounded-xl bg-cream-100 p-3 text-sm dark:bg-zinc-800/70">
+              <p className="mb-2 text-zinc-600 dark:text-zinc-300">Share this link with parents (WhatsApp works well):</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <code className="rounded-lg bg-white px-2.5 py-1.5 text-xs font-semibold text-brand-900 dark:bg-zinc-900 dark:text-brand-200">{link}</code>
+                <button type="button" className="btn-secondary btn-sm" onClick={() => { navigator.clipboard?.writeText(link).then(() => toast('Link copied')).catch(() => toast('Copy failed — select the link manually', 'error')); }}>
+                  <Copy className="size-3.5" />Copy
+                </button>
+                <a href={link} target="_blank" rel="noreferrer" className="btn-ghost btn-sm"><ExternalLink className="size-3.5" />Open</a>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                Parents choose the school and enter the student's index number and date of birth. They see subject scores,
+                grades, position, attendance, fee balance and remarks — never the full class list.
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+              When on, anyone with the link who knows a student's index number and date of birth can see that student's results.
+              Turn it off at any time.
+            </p>
+          )}
+          {!canEdit ? <p className="text-xs text-zinc-500">Only school admins and headteachers can change this.</p> : null}
+        </div>
+      )}
     </Card>
   );
 }

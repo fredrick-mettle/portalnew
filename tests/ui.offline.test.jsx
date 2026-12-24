@@ -52,7 +52,7 @@ beforeAll(async () => {
 describe('offline registration → adopt when back online', () => {
   it('registers a school with no internet and opens setup', async () => {
     const { MemoryRouter } = await import('react-router-dom');
-    const r = render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>);
+    const r = render(<MemoryRouter initialEntries={['/login']}><App /></MemoryRouter>);
     // Login page appears (offline banner + Register tab).
     await waitFor(() => expect(document.body.textContent).toMatch(/Register/), { timeout: 8000 });
     expect(document.body.textContent).toMatch(/offline/i);
