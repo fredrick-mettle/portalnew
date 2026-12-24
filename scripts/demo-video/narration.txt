@@ -1,0 +1,23 @@
+Narration for the METPORTAL walkthrough video.
+Seven segments; each segment covers one or two scenes. Plain words only (TTS).
+
+=== segment1 (scenes: s01_title, s02_landing) ===
+This is METPORTAL — the school records system built for basic schools in Ghana. Everything the school office needs, in one simple app: admissions, attendance, exam results, report cards, and fees. Schools start with a free fourteen-day trial, then pay one flat fee — one hundred cedis a month for the whole school.
+
+=== segment2 (scenes: s03_signin, s04_dashboard) ===
+Getting started is easy. Each school signs in with its own name, and every member of staff has their own account — the headteacher, the teachers, and the accountant. The dashboard shows the school day at a glance: pupils enrolled, today's attendance, fees collected, and quick buttons for the common jobs.
+
+=== segment3 (scenes: s05_setup, s06_students) ===
+Setup takes an afternoon. Add your academic year and terms, your classes from KG One to JHS Three, and your subjects — METPORTAL already knows the Ghanaian curriculum. Then add pupils one by one, or import the whole school from an Excel sheet. Every child gets an index number, and at the end of the year, one button promotes them to the next class.
+
+=== segment4 (scenes: s07_results, s08_reportcard) ===
+When exams come, teachers open their class and enter class scores and exam scores. Totals and BECE-style grades are calculated automatically, together with positions for every class. When the term is locked, report cards are ready — with the pupil's average, position, attendance, and the teacher's remark. Print them, or save as PDF and share on WhatsApp.
+
+=== segment5 (scenes: s09_attendance, s10_fees) ===
+Taking attendance takes seconds: tap present, late, absent, or excused — or mark the whole class present with one button. Fees are just as simple. Set the fee for each class, record payments in cash or Mobile Money, and METPORTAL shows who has paid and who is owing, and prints receipts in one tap.
+
+=== segment6 (scene: s11_sync) ===
+METPORTAL keeps working when the internet is down. Everything is saved on the device first, and syncs automatically when you are back online — so the office computer, the headteacher's phone, and the accountant's phone always agree. And every week, the whole school is backed up on the server, so nothing is ever lost.
+
+=== segment7 (scenes: s12_checker, s13_outro) ===
+Parents love the results checker. With no account at all, a parent picks the school, types the index number and date of birth, and sees the term's result on any phone. METPORTAL — results, report cards, fees and attendance for basic schools in Ghana. Start your free trial today at metportal dot vercel dot app.
