@@ -57,6 +57,39 @@ describe('public landing + results checker', () => {
     const hrefs = Array.from(document.querySelectorAll('a')).map((a) => a.getAttribute('href'));
     expect(hrefs).toContain('/login');
     expect(hrefs).toContain('/check');
+    expect(hrefs).toContain('/privacy');
+    expect(hrefs).toContain('/terms');
+    expect(document.body.textContent).toMatch(/Watch how it works/);
+    r.unmount();
+    cleanup();
+  }, 20000);
+
+  it('opens the public privacy and terms pages', async () => {
+    const { MemoryRouter } = await import('react-router-dom');
+    const privacy = render(<MemoryRouter initialEntries={['/privacy']}><App /></MemoryRouter>);
+    await waitFor(() => expect(document.body.textContent).toMatch(/Privacy policy/), { timeout: 8000 });
+    expect(document.body.textContent).toMatch(/Children’s data/);
+    expect(document.body.textContent).toMatch(/0541122652/);
+    privacy.unmount();
+    cleanup();
+
+    const terms = render(<MemoryRouter initialEntries={['/terms']}><App /></MemoryRouter>);
+    await waitFor(() => expect(document.body.textContent).toMatch(/Terms of use/), { timeout: 8000 });
+    expect(document.body.textContent).toMatch(/GH₵100 per month/);
+    expect(document.body.textContent).toMatch(/Your data belongs to you/);
+    terms.unmount();
+    cleanup();
+  }, 20000);
+
+  it('opens the walkthrough video from the landing page', async () => {
+    const { MemoryRouter } = await import('react-router-dom');
+    const r = render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>);
+    await waitFor(() => expect(document.body.textContent).toMatch(/Watch how it works/), { timeout: 8000 });
+    fireEvent.click(document.querySelector('button'));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeTruthy());
+    expect(document.querySelector('video')?.getAttribute('src')).toBe('/metportal-walkthrough.mp4');
+    fireEvent.click(document.querySelector('button[aria-label="Close video"]'));
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
     r.unmount();
     cleanup();
   }, 20000);

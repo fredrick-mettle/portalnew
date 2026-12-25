@@ -7,6 +7,7 @@ import { Spinner, Toaster } from './ui/kit.jsx';
 import { useT } from './ui/usePrefs.js';
 
 const Landing = lazy(() => import('./pages/Landing.jsx'));
+const Legal = lazy(() => import('./pages/Legal.jsx'));
 const ResultsCheck = lazy(() => import('./pages/ResultsCheck.jsx'));
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const SetupWizard = lazy(() => import('./pages/SetupWizard.jsx'));
@@ -54,6 +55,8 @@ function AppRoutes() {
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/check" element={<ResultsCheck />} />
+          <Route path="/privacy" element={<Legal kind="privacy" />} />
+          <Route path="/terms" element={<Legal kind="terms" />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
@@ -81,6 +84,8 @@ function AppRoutes() {
     <Suspense fallback={<FullScreenLoader />}>
       <Routes>
         <Route path="/check" element={<ResultsCheck />} />
+        <Route path="/privacy" element={<Legal kind="privacy" />} />
+        <Route path="/terms" element={<Legal kind="terms" />} />
         <Route element={<Layout />}>
           <Route index element={<Dashboard />} />
           <Route path="/setup" element={<Guard roles={['school_admin', 'headteacher']}><SetupWizard /></Guard>} />
