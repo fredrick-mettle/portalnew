@@ -1,9 +1,10 @@
 // Public landing page shown at "/" when nobody is signed in. Sells METPORTAL to school
 // owners and links to the parent results checker and the login screen.
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BookOpen, WifiOff, FileText, Wallet, ClipboardCheck, BarChart3, SearchCheck,
-  LogIn, UserPlus, Smartphone, Check, Phone,
+  LogIn, UserPlus, Smartphone, Check, Phone, PlayCircle, X,
 } from 'lucide-react';
 
 const FEATURES = [
@@ -46,6 +47,7 @@ const STEPS = [
 ];
 
 export default function Landing() {
+  const [showVideo, setShowVideo] = useState(false);
   return (
     <div className="min-h-dvh bg-cream-100 text-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
       {/* Top bar */}
@@ -81,6 +83,11 @@ export default function Landing() {
           <Link to="/login?mode=register" className="btn-gold px-5 py-2.5 text-base"><UserPlus className="size-5" />Register your school</Link>
           <Link to="/check" className="btn-secondary px-5 py-2.5 text-base"><SearchCheck className="size-5" />Check exam results</Link>
         </div>
+        <div className="mt-4">
+          <button type="button" onClick={() => setShowVideo(true)} className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-brand-800 hover:underline dark:text-brand-300">
+            <PlayCircle className="size-5" />Watch how it works (2 min)
+          </button>
+        </div>
         <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">14-day free trial · No card needed · GH₵100/month after</p>
       </section>
 
@@ -103,7 +110,12 @@ export default function Landing() {
       {/* Product preview — drawn with plain markup so it stays sharp offline */}
       <section className="mx-auto max-w-5xl px-4 pb-12 sm:px-6">
         <h2 className="mb-2 text-center font-display text-2xl font-bold text-brand-900 dark:text-brand-100">See it in action</h2>
-        <p className="mb-6 text-center text-sm text-zinc-600 dark:text-zinc-300">A terminal report card printed on one A4 sheet — and the same result on a parent&rsquo;s phone.</p>
+        <p className="mb-2 text-center text-sm text-zinc-600 dark:text-zinc-300">A terminal report card printed on one A4 sheet — and the same result on a parent&rsquo;s phone.</p>
+        <p className="mb-6 text-center">
+          <button type="button" onClick={() => setShowVideo(true)} className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-brand-800 hover:underline dark:text-brand-300">
+            <PlayCircle className="size-5" />Watch the 2-minute walkthrough video
+          </button>
+        </p>
         <div className="grid items-start gap-6 lg:grid-cols-[1.4fr_1fr]">
           {/* Mini report card */}
           <div className="card mx-auto w-full max-w-md overflow-hidden p-0" role="img" aria-label="Example terminal report card">
@@ -244,9 +256,27 @@ export default function Landing() {
           <div className="flex items-center gap-4">
             <Link to="/check" className="font-medium text-brand-800 hover:underline dark:text-brand-300">Check results</Link>
             <Link to="/login" className="font-medium text-brand-800 hover:underline dark:text-brand-300">Log in</Link>
+            <Link to="/privacy" className="font-medium text-brand-800 hover:underline dark:text-brand-300">Privacy</Link>
+            <Link to="/terms" className="font-medium text-brand-800 hover:underline dark:text-brand-300">Terms</Link>
           </div>
         </div>
       </footer>
+
+      {/* Walkthrough video modal */}
+      {showVideo ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" role="dialog" aria-label="METPORTAL walkthrough video" onClick={() => setShowVideo(false)}>
+          <div className="w-full max-w-3xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex items-center justify-between text-white">
+              <p className="font-display text-sm font-bold">How METPORTAL works — 2 min 30 s</p>
+              <button type="button" onClick={() => setShowVideo(false)} aria-label="Close video" className="cursor-pointer rounded-full p-1.5 hover:bg-white/20"><X className="size-5" /></button>
+            </div>
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+            <video controls autoPlay playsInline className="w-full rounded-2xl shadow-2xl" src="/metportal-walkthrough.mp4">
+              Sorry, your browser cannot play this video. <a href="/metportal-walkthrough.mp4" className="underline">Download it instead</a>.
+            </video>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
