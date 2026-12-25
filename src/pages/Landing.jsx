@@ -49,7 +49,11 @@ const STEPS = [
 export default function Landing() {
   const [showVideo, setShowVideo] = useState(false);
   return (
-    <div className="min-h-dvh bg-cream-100 text-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="relative isolate min-h-dvh bg-cream-100 text-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden print:hidden">
+        <img src="/images/landing-background.jpg" alt="" className="h-full w-full object-cover opacity-60 dark:opacity-20" />
+        <div className="absolute inset-0 bg-gradient-to-b from-cream-100/30 via-cream-100/65 to-cream-100 dark:from-zinc-950/70 dark:via-zinc-950/85 dark:to-zinc-950" />
+      </div>
       {/* Top bar */}
       <header className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
         <div className="flex items-center gap-2.5">
