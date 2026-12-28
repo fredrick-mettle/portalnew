@@ -17,7 +17,7 @@ function healthPage(info) {
   const rows = info.lines.map((l) => `<li><code>${escapeHtml(l)}</code></li>`).join('');
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>METPORTAL API status</title>
 <style>body{font:15px/1.5 system-ui,sans-serif;margin:2rem auto;max-width:44rem;padding:0 1rem;color:#18181b}h1{font-size:1.3rem}
-.ok{color:#155035}.bad{color:#b91c1c}code{background:#f4f4f5;padding:2px 6px;border-radius:4px;word-break:break-word}</style></head><body>
+.ok{color:#1d4ed8}.bad{color:#b91c1c}code{background:#f4f4f5;padding:2px 6px;border-radius:4px;word-break:break-word}</style></head><body>
 <h1>METPORTAL API — <span class="${info.ok ? 'ok' : 'bad'}">${info.ok ? 'OK' : 'ERROR'}</span></h1>
 <ul>${rows}</ul><p><a href="/api/health?deep=1">Run the write test</a> · <a href="/">Open the app</a></p></body></html>`;
 }
