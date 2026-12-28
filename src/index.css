@@ -24,17 +24,18 @@
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-display: 'Fraunces', 'Georgia', 'Times New Roman', serif;
 
-  --color-brand-50: #f0faf4;
-  --color-brand-100: #dcf3e5;
-  --color-brand-200: #bce6cd;
-  --color-brand-300: #8dd3ac;
-  --color-brand-400: #57b884;
-  --color-brand-500: #2f9c64;
-  --color-brand-600: #1f7d4e;
-  --color-brand-700: #196340;
-  --color-brand-800: #155035;
-  --color-brand-900: #12422d;
-  --color-brand-950: #082418;
+  /* Blue is the primary brand color; slate-900 keeps dark-mode text readable. */
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-200: #bfdbfe;
+  --color-brand-300: #93c5fd;
+  --color-brand-400: #60a5fa;
+  --color-brand-500: #3b82f6;
+  --color-brand-600: #2563eb;
+  --color-brand-700: #1d4ed8;
+  --color-brand-800: #1e40af;
+  --color-brand-900: #1e3a8a;
+  --color-brand-950: #0f172a;
 
   --color-gold-50: #fdf8ec;
   --color-gold-100: #f9edcc;
@@ -47,13 +48,14 @@
   --color-gold-800: #824218;
   --color-gold-900: #6d3717;
 
-  --color-cream-50: #fdfbf6;
-  --color-cream-100: #faf7f0;
-  --color-cream-200: #f3ecdd;
-  --color-cream-300: #e7dcc5;
+  /* Pale-blue surfaces keep cards white and the interface calm. */
+  --color-cream-50: #ffffff;
+  --color-cream-100: #f8fbff;
+  --color-cream-200: #eaf2ff;
+  --color-cream-300: #d7e5f7;
 
-  --shadow-card: 0 1px 2px rgb(8 36 24 / 0.06), 0 8px 24px -12px rgb(8 36 24 / 0.14);
-  --shadow-pop: 0 20px 50px -12px rgb(8 36 24 / 0.35);
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px -12px rgb(30 58 138 / 0.14);
+  --shadow-pop: 0 20px 50px -12px rgb(15 23 42 / 0.35);
 
   --animate-fade-in: fade-in 0.18s ease-out;
   --animate-slide-up: slide-up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -74,8 +76,8 @@
     text-size-adjust: 100%;
   }
   body {
-    @apply bg-cream-100 text-zinc-800 font-sans antialiased;
-    @apply dark:bg-zinc-950 dark:text-zinc-100;
+    @apply bg-cream-100 text-slate-700 font-sans antialiased;
+    @apply dark:bg-slate-950 dark:text-slate-100;
     font-feature-settings: 'cv11', 'ss01';
   }
   h1, h2, h3 {
@@ -88,7 +90,7 @@
     @apply bg-gold-200 text-brand-950;
   }
   :focus-visible {
-    outline: 2px solid var(--color-gold-500);
+    outline: 2px solid var(--color-brand-600);
     outline-offset: 2px;
   }
 }
