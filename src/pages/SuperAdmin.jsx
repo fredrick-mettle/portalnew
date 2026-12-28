@@ -7,13 +7,17 @@ import {
 } from 'lucide-react';
 import { PageHeader, Card, CardHeader, Field, Input, Select, Chip, Spinner, Banner, EmptyState, Stat, Modal, toast, cx } from '../ui/kit.jsx';
 import { api } from '../sync/api.js';
-import { getSession } from '../sync/engine.js';
+import { getSession, setSession } from '../sync/engine.js';
+import { db } from '../db/db.js';
+import { useApp } from '../ui/context.js';
+import { hashPassword, publicUser } from '../../shared/password.js';
 import { formatMoney, parseMoneyToPesewas } from '../lib/calc/fees.js';
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, SUBSCRIPTION_FEE_PESEWAS } from '../../shared/constants.js';
 
 const DAY = 86400000;
 
 export default function SuperAdmin() {
+  const { user } = useApp();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -108,6 +112,8 @@ export default function SuperAdmin() {
         <Stat label="Unpaid" value={totals.unpaid} icon={AlertTriangle} tone="red" sub="past trial or expiry" />
         <Stat label="Collected" value={formatMoney(totals.collected, { compact: true })} icon={Wallet} tone="gold" sub="all recorded payments" />
       </div>
+
+      <SuperAdminPasswordCard user={user} />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <Field label="Search schools" className="flex-1"><Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, phone or email" /></Field>
@@ -205,6 +211,104 @@ export default function SuperAdmin() {
         </Modal>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Super Admins do not have access to Settings -> My account. Keep their self-service
+ * password change here, against the authenticated server endpoint.
+ *
+ * The server owns the authoritative credential. After it succeeds, write a fresh local
+ * PBKDF2 hash directly to IndexedDB so offline login uses the new password. A direct put
+ * is intentional: generic repo updates queue a users sync, which is not the Super Admin
+ * credential-change path. The existing session token remains valid.
+ */
+export function SuperAdminPasswordCard({ user }) {
+  const [form, setForm] = useState({ current: '', next: '', confirm: '' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+
+  async function changePw(e) {
+    e.preventDefault();
+    setError('');
+    setDone('');
+    if (form.next.length < 6) { setError('New password must be at least 6 characters.'); return; }
+    if (form.next !== form.confirm) { setError('New passwords do not match.'); return; }
+    if (!user?.id) { setError('Your account session is unavailable. Sign in again.'); return; }
+
+    setBusy(true);
+    let changedOnServer = false;
+    try {
+      const session = await getSession();
+      if (!session?.token) throw new Error('Not signed in. Sign out and sign in again while online.');
+      const res = await api('/auth/change-password', {
+        method: 'POST',
+        token: session.token,
+        body: { current_password: form.current, new_password: form.next },
+      });
+      changedOnServer = true;
+
+      const pw = await hashPassword(form.next);
+      const local = await db.users.get(user.id);
+      const updated = {
+        ...(local || user),
+        ...(res?.user || {}),
+        id: user.id,
+        updated_at: res?.user?.updated_at || new Date().toISOString(),
+        device_id: local?.device_id || user.device_id || res?.user?.device_id || 'local',
+        password_hash: pw.hash,
+        password_salt: pw.salt,
+        password_iterations: pw.iterations,
+      };
+      // Do not use repo.update here: Super Admin user records are not generic sync pushes.
+      await db.users.put(updated);
+      await setSession({ ...session, user: publicUser(updated), school: session.school || null });
+
+      setForm({ current: '', next: '', confirm: '' });
+      setDone('Password changed. Your current session stays signed in; use the new password next time.');
+    } catch (err) {
+      if (changedOnServer) {
+        // The server change cannot be rolled back locally. Do not claim that it failed.
+        setForm({ current: '', next: '', confirm: '' });
+        setDone('Password changed on the server. Sign in again while online if this device cannot update its offline login.');
+      } else {
+        setError(err.message || 'Could not change password.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="p-5">
+      <div className="flex items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"><KeyRound className="size-5" /></span>
+        <div>
+          <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Your Super Admin account</h2>
+          <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">Signed in as {user?.username ? <strong className="font-medium">@{user.username}</strong> : 'your account'}. Change your own password here.</p>
+        </div>
+      </div>
+      <form onSubmit={changePw} className="mt-4 space-y-3">
+        {error ? <Banner tone="danger">{error}</Banner> : null}
+        {done ? <Banner tone="success">{done}</Banner> : null}
+        <Field label="Current password" required>
+          <Input type="password" value={form.current} onChange={(e) => setForm((f) => ({ ...f, current: e.target.value }))} autoComplete="current-password" required />
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="New password" required hint="At least 6 characters">
+            <Input type="password" value={form.next} onChange={(e) => setForm((f) => ({ ...f, next: e.target.value }))} autoComplete="new-password" required minLength={6} />
+          </Field>
+          <Field label="Confirm new password" required>
+            <Input type="password" value={form.confirm} onChange={(e) => setForm((f) => ({ ...f, confirm: e.target.value }))} autoComplete="new-password" required />
+          </Field>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">The new password is required the next time you sign in.</p>
+          <button type="submit" className="btn-primary" disabled={busy}>{busy ? <Spinner /> : <KeyRound className="size-4" />}Change password</button>
+        </div>
+      </form>
+    </Card>
   );
 }
 
