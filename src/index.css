@@ -24,39 +24,38 @@
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-display: 'Fraunces', 'Georgia', 'Times New Roman', serif;
 
-  /* A gentle blue tint keeps the palette soft but clearly blue. */
-  --color-brand-50: #f2f7fb;
-  --color-brand-100: #e3edf5;
-  --color-brand-200: #c9dce9;
-  --color-brand-300: #a7c3d6;
-  --color-brand-400: #82a6bd;
-  --color-brand-500: #668da6;
-  --color-brand-600: #4f7892;
-  --color-brand-700: #426b88;
-  --color-brand-800: #35546b;
-  --color-brand-900: #2b4558;
-  --color-brand-950: #0b151b;
+  /* Restore the earlier clear blue brand palette. */
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-200: #bfdbfe;
+  --color-brand-300: #93c5fd;
+  --color-brand-400: #60a5fa;
+  --color-brand-500: #3b82f6;
+  --color-brand-600: #2563eb;
+  --color-brand-700: #1d4ed8;
+  --color-brand-800: #1e40af;
+  --color-brand-900: #1e3a8a;
+  --color-brand-950: #0f172a;
 
-  /* Dusty sand provides a warm accent without bright gold. */
-  --color-gold-50: #faf7f1;
-  --color-gold-100: #f1e9dc;
-  --color-gold-200: #e4d5bd;
-  --color-gold-300: #d3bd9c;
-  --color-gold-400: #c4a57e;
-  --color-gold-500: #a9835b;
-  --color-gold-600: #8f6b48;
-  --color-gold-700: #74553b;
-  --color-gold-800: #5d4432;
-  --color-gold-900: #49372b;
+  --color-gold-50: #fdf8ec;
+  --color-gold-100: #f9edcc;
+  --color-gold-200: #f3da95;
+  --color-gold-300: #ecc15f;
+  --color-gold-400: #e6a93a;
+  --color-gold-500: #d98e22;
+  --color-gold-600: #be6f18;
+  --color-gold-700: #9e5216;
+  --color-gold-800: #824218;
+  --color-gold-900: #6d3717;
 
-  /* Pale blue-gray surfaces add blue without becoming harsh. */
+  /* Pale-blue surfaces keep cards white and the interface calm. */
   --color-cream-50: #ffffff;
-  --color-cream-100: #f3f7fb;
-  --color-cream-200: #e6eef4;
-  --color-cream-300: #d2e0ea;
+  --color-cream-100: #f8fbff;
+  --color-cream-200: #eaf2ff;
+  --color-cream-300: #d7e5f7;
 
-  --shadow-card: 0 1px 2px rgb(11 21 27 / 0.05), 0 8px 24px -12px rgb(66 107 136 / 0.12);
-  --shadow-pop: 0 20px 50px -12px rgb(11 21 27 / 0.28);
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px -12px rgb(30 58 138 / 0.14);
+  --shadow-pop: 0 20px 50px -12px rgb(15 23 42 / 0.35);
 
   --animate-fade-in: fade-in 0.18s ease-out;
   --animate-slide-up: slide-up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);

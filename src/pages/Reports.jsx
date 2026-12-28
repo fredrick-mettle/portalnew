@@ -45,7 +45,7 @@ async function printWhenReady(root) {
 }
 
 export const DEFAULT_TEMPLATE = {
-  colors: { primary: '#426b88', accent: '#a9835b', text: '#26343d' },
+  colors: { primary: '#1d4ed8', accent: '#d98e22', text: '#1c1917' },
   labels: {
     reportTitle: 'TERMINAL REPORT',
     classScore: 'Class Score',
@@ -459,7 +459,7 @@ function BroadsheetPrint({ payload, onClose }) {
                 <td className="border border-zinc-400 px-1 py-0.5 text-center">{r.grade}</td>
               </tr>
             ))}
-            <tr className="font-bold" style={{ background: '#e6eef4' }}>
+            <tr className="font-bold" style={{ background: '#eaf2ff' }}>
               <td className="border border-zinc-400 px-1.5 py-0.5" colSpan={2}>Subject average</td>
               {subjects.map((s) => { const st = subjStats.find((x) => x.subject_id === s.subject_id); return <td key={s.subject_id} className="border border-zinc-400 px-1 py-0.5 text-center tabular-nums">{st?.average !== null && st?.average !== undefined ? st.average.toFixed(1) : '—'}</td>; })}
               <td className="border border-zinc-400 px-1 py-0.5 text-center" colSpan={4}>Class average: {rows.find((r) => r.classAverage !== null && r.classAverage !== undefined)?.classAverage?.toFixed(1) ?? '—'}</td>
