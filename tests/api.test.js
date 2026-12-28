@@ -447,6 +447,33 @@ describe('subscription and super admin', () => {
   });
 });
 
+describe('Super Admin self-service password change', () => {
+  it('requires the current password and a new password of at least six characters', async () => {
+    const short = await call('POST', '/api/auth/change-password', {
+      token: superToken, body: { current_password: 'super-secret-123', new_password: '123' },
+    });
+    expect(short.status).toBe(400);
+
+    const wrong = await call('POST', '/api/auth/change-password', {
+      token: superToken, body: { current_password: 'wrong-test-password', new_password: 'new-super-test-456' },
+    });
+    expect(wrong.status).toBe(400);
+
+    const changed = await call('POST', '/api/auth/change-password', {
+      token: superToken, body: { current_password: 'super-secret-123', new_password: 'new-super-test-456' },
+    });
+    expect(changed.status).toBe(200);
+    expect(changed.data.user.role).toBe('super_admin');
+    expect(changed.data.user.password_hash).toBeUndefined();
+
+    const oldLogin = await call('POST', '/api/auth/login', { body: { username: 'superadmin', password: 'super-secret-123' } });
+    expect(oldLogin.status).toBe(401);
+    const newLogin = await call('POST', '/api/auth/login', { body: { username: 'superadmin', password: 'new-super-test-456' } });
+    expect(newLogin.status).toBe(200);
+    expect(newLogin.data.user.role).toBe('super_admin');
+  });
+});
+
 describe('Vercel URL rebuilding', () => {
   it('rebuilds the original path from the __path helper param', () => {
     const req = { url: '/api?__path=admin/schools' };
