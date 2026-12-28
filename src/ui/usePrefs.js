@@ -34,7 +34,7 @@ export function applyTheme(theme) {
   const dark = theme === 'dark' || (theme !== 'light' && prefersDark);
   document.documentElement.classList.toggle('dark', dark);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', dark ? '#09090b' : '#405d70');
+  if (meta) meta.setAttribute('content', dark ? '#09090b' : '#426b88');
 }
 
 export function isDark(theme = prefs.theme) {
