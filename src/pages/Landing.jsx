@@ -52,7 +52,7 @@ export default function Landing() {
     <div className="relative isolate min-h-dvh bg-cream-100 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden print:hidden">
         <img src="/images/landing-background.jpg" alt="" className="h-full w-full object-cover opacity-35 dark:opacity-15" />
-        <div className="absolute inset-0 bg-gradient-to-b from-white/55 via-cream-100/75 to-cream-100 dark:from-slate-950/70 dark:via-slate-950/85 dark:to-slate-950" />
+        <div className="absolute inset-0 bg-gradient-to-b from-brand-50/65 via-cream-100/75 to-cream-100 dark:from-slate-950/70 dark:via-slate-950/85 dark:to-slate-950" />
       </div>
       {/* Top bar */}
       <header className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6">

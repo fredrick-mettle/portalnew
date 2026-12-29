@@ -19,7 +19,7 @@ export default defineConfig({
         name: 'METPORTAL — Results & Report Cards',
         short_name: 'METPORTAL',
         description: 'Offline-first school management for private basic schools in Ghana: results, report cards, fees and attendance.',
-        theme_color: '#0e7f78',
+        theme_color: '#1d4ed8',
         background_color: '#fbfcf8',
         display: 'standalone',
         orientation: 'portrait-primary',
