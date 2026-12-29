@@ -24,17 +24,17 @@
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-display: 'Fraunces', 'Georgia', 'Times New Roman', serif;
 
-  /* Bright professional blue, golden sand and light ivory — clear and easy on the eyes. */
-  --color-brand-50: #eff6ff;
-  --color-brand-100: #dbeafe;
-  --color-brand-200: #bfdbfe;
-  --color-brand-300: #93c5fd;
-  --color-brand-400: #60a5fa;
-  --color-brand-500: #3b82f6;
-  --color-brand-600: #2563eb;
-  --color-brand-700: #1d4ed8;
-  --color-brand-800: #1e40af;
-  --color-brand-900: #1e3a8a;
+  /* Softer professional blue, golden sand and light ivory — clear and easy on the eyes. */
+  --color-brand-50: #f3f7ff;
+  --color-brand-100: #e0ebff;
+  --color-brand-200: #c7ddff;
+  --color-brand-300: #a5c8ff;
+  --color-brand-400: #7fb2fa;
+  --color-brand-500: #4b8df5;
+  --color-brand-600: #2f6fdf;
+  --color-brand-700: #2563eb;
+  --color-brand-800: #1d4ed8;
+  --color-brand-900: #1e40af;
   --color-brand-950: #172554;
 
   --color-gold-50: #fdf9ec;
@@ -54,7 +54,7 @@
   --color-cream-200: #f0f4ec;
   --color-cream-300: #dfe7d8;
 
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 8px 24px -12px rgb(30 64 175 / 0.12);
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 8px 24px -12px rgb(37 99 235 / 0.12);
   --shadow-pop: 0 20px 50px -12px rgb(15 23 42 / 0.35);
 
   --animate-fade-in: fade-in 0.18s ease-out;
