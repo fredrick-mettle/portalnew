@@ -8,6 +8,7 @@ import { useT } from './ui/usePrefs.js';
 
 const Landing = lazy(() => import('./pages/Landing.jsx'));
 const Legal = lazy(() => import('./pages/Legal.jsx'));
+const Faq = lazy(() => import('./pages/Faq.jsx'));
 const ResultsCheck = lazy(() => import('./pages/ResultsCheck.jsx'));
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const SetupWizard = lazy(() => import('./pages/SetupWizard.jsx'));
@@ -54,6 +55,7 @@ function AppRoutes() {
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/faq" element={<Faq />} />
           <Route path="/check" element={<ResultsCheck />} />
           <Route path="/privacy" element={<Legal kind="privacy" />} />
           <Route path="/terms" element={<Legal kind="terms" />} />
@@ -70,6 +72,7 @@ function AppRoutes() {
     return (
       <Suspense fallback={<FullScreenLoader />}>
         <Routes>
+          <Route path="/faq" element={<Faq />} />
           <Route path="/check" element={<ResultsCheck />} />
           <Route element={<Layout />}>
             <Route path="/superadmin" element={<SuperAdmin />} />
@@ -83,6 +86,7 @@ function AppRoutes() {
   return (
     <Suspense fallback={<FullScreenLoader />}>
       <Routes>
+        <Route path="/faq" element={<Faq />} />
         <Route path="/check" element={<ResultsCheck />} />
         <Route path="/privacy" element={<Legal kind="privacy" />} />
         <Route path="/terms" element={<Legal kind="terms" />} />
