@@ -2,9 +2,9 @@
 // shown without signing in, linked from the landing page footer.
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ShieldCheck, FileText } from 'lucide-react';
+import { METPORTAL_PHONE as PHONE } from '../lib/contact.js';
 
 const UPDATED = 'December 2026';
-const PHONE = '0541122652';
 
 function Section({ title, children }) {
   return (

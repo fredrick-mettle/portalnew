@@ -4,8 +4,11 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   BookOpen, WifiOff, FileText, Wallet, ClipboardCheck, BarChart3, SearchCheck,
-  LogIn, UserPlus, Smartphone, Check, Phone, PlayCircle, X,
+  LogIn, UserPlus, Smartphone, Check, Phone, PlayCircle, X, MessageCircle, Sparkles,
 } from 'lucide-react';
+import { useApp } from '../ui/context.js';
+import { Spinner } from '../ui/kit.jsx';
+import { METPORTAL_PHONE, SUPPORT_WHATSAPP_URL } from '../lib/contact.js';
 
 const FEATURES = [
   {
@@ -47,7 +50,23 @@ const STEPS = [
 ];
 
 export default function Landing() {
+  const { enterDemo } = useApp();
   const [showVideo, setShowVideo] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [demoError, setDemoError] = useState('');
+
+  async function onDemo() {
+    setDemoBusy(true);
+    setDemoError('');
+    try {
+      await enterDemo();
+    } catch (err) {
+      setDemoError(err.message || 'Could not open the demo. Please try again.');
+    } finally {
+      setDemoBusy(false);
+    }
+  }
+
   return (
     <div className="relative isolate min-h-dvh bg-cream-100 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden print:hidden">
@@ -65,7 +84,8 @@ export default function Landing() {
             <p className="text-[11px] leading-tight text-slate-500 dark:text-slate-400">Results &amp; report cards</p>
           </div>
         </div>
-        <nav className="flex items-center gap-2">
+        <nav className="flex flex-wrap items-center justify-end gap-2">
+          <Link to="/faq" className="btn btn-sm text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-slate-800">FAQ</Link>
           <Link to="/check" className="btn btn-sm text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-slate-800">Check results</Link>
           <Link to="/login" className="btn btn-sm bg-brand-700 text-white shadow-sm hover:bg-brand-800 dark:bg-brand-400 dark:text-brand-950 dark:hover:bg-brand-300"><LogIn className="size-4" />Log in</Link>
         </nav>
@@ -87,12 +107,22 @@ export default function Landing() {
           <Link to="/login?mode=register" className="btn bg-brand-600 px-5 py-2.5 text-base text-white shadow-sm hover:bg-brand-700 dark:bg-brand-400 dark:text-brand-950 dark:hover:bg-brand-300"><UserPlus className="size-5" />Register your school</Link>
           <Link to="/check" className="btn border border-brand-200 bg-white px-5 py-2.5 text-base text-brand-700 shadow-sm hover:bg-brand-50 dark:border-brand-800 dark:bg-slate-900 dark:text-brand-200 dark:hover:bg-slate-800"><SearchCheck className="size-5" />Check exam results</Link>
         </div>
-        <div className="mt-4">
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
           <button type="button" onClick={() => setShowVideo(true)} className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-brand-800 hover:underline dark:text-brand-300">
             <PlayCircle className="size-5" />Watch how it works (2 min)
           </button>
+          <button
+            type="button"
+            onClick={onDemo}
+            disabled={demoBusy}
+            className="btn border border-brand-200 bg-white px-4 py-2 text-sm text-brand-800 shadow-sm hover:bg-brand-50 dark:border-brand-800 dark:bg-slate-900 dark:text-brand-200 dark:hover:bg-slate-800"
+            title="Loads a sample school on this device only"
+          >
+            {demoBusy ? <Spinner /> : <Sparkles className="size-4" />}Try the demo school
+          </button>
         </div>
-        <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">14-day free trial · No card needed · GH₵100/month after</p>
+        {demoError ? <p className="mt-3 text-sm text-red-600 dark:text-red-400" role="alert">{demoError}</p> : null}
+        <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">14-day free trial · No card needed · GH₵100/month after · Demo data stays on this device</p>
       </section>
 
       {/* Features */}
@@ -230,7 +260,7 @@ export default function Landing() {
             ))}
           </ul>
           <p className="mb-4 rounded-xl bg-brand-100/70 px-3 py-2 text-sm dark:bg-slate-800/70">
-            <span className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100"><Phone className="size-4" />MoMo: 0541122652</span>
+            <span className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-100"><Phone className="size-4" />MoMo: {METPORTAL_PHONE}</span>
             <span className="text-xs text-slate-600 dark:text-slate-300">Account name: FREDRICK OFORI METTLE</span>
           </p>
           <Link to="/login?mode=register" className="btn w-full bg-brand-600 text-white shadow-sm hover:bg-brand-700 dark:bg-brand-400 dark:text-brand-950 dark:hover:bg-brand-300"><UserPlus className="size-4" />Start the free trial</Link>
@@ -257,7 +287,9 @@ export default function Landing() {
       <footer className="border-t border-brand-200/70 py-6 dark:border-slate-800">
         <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-3 px-4 text-sm text-slate-500 dark:text-slate-400 sm:flex-row sm:px-6">
           <p><span className="font-display font-bold text-brand-900 dark:text-brand-100">METPORTAL</span> — results, report cards, fees &amp; attendance for basic schools in Ghana.</p>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+            <Link to="/faq" className="font-medium text-brand-800 hover:underline dark:text-brand-300">FAQ</Link>
+            <a href={SUPPORT_WHATSAPP_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-brand-800 hover:underline dark:text-brand-300"><MessageCircle className="size-3.5" />WhatsApp support</a>
             <Link to="/check" className="font-medium text-brand-800 hover:underline dark:text-brand-300">Check results</Link>
             <Link to="/login" className="font-medium text-brand-800 hover:underline dark:text-brand-300">Log in</Link>
             <Link to="/privacy" className="font-medium text-brand-800 hover:underline dark:text-brand-300">Privacy</Link>
