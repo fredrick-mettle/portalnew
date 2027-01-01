@@ -1,6 +1,6 @@
 // Report cards: template editor, single/class printing (use "Save as PDF" in the print
 // dialog), class broadsheet printout, and end-of-year report.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   FileText, Printer, Table2, CalendarRange, GraduationCap, Users, Palette, CheckSquare, Square, MessageCircle,
@@ -294,6 +294,49 @@ async function buildReportCards({ school, year, term, template, config, students
   };
 }
 
+const A4_WIDTH_PX = (210 / 25.4) * 96;
+const A4_HEIGHT_PX = (296 / 25.4) * 96;
+
+/** Scale the on-screen A4 preview; print CSS resets the wrappers when printing a preview. */
+export function ReportPreview({ children }) {
+  const frameRef = useRef(null);
+  const scalerRef = useRef(null);
+  const [scale, setScale] = useState(1);
+  const [height, setHeight] = useState(A4_HEIGHT_PX);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    const scaler = scalerRef.current;
+    if (!frame || !scaler) return undefined;
+    const update = () => {
+      const width = frame.getBoundingClientRect().width;
+      const nextScale = width > 0 ? Math.min(1, width / A4_WIDTH_PX) : 1;
+      setScale(nextScale);
+      setHeight(Math.max(A4_HEIGHT_PX, scaler.offsetHeight) * nextScale);
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', update);
+      return () => window.removeEventListener('resize', update);
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(frame);
+    observer.observe(scaler);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={frameRef} className="report-preview-frame mx-auto w-full min-w-0" style={{ height: `${height}px` }}>
+      <div ref={scalerRef} className="report-preview-scaler mx-auto" style={{
+        width: `${A4_WIDTH_PX}px`, minHeight: `${A4_HEIGHT_PX}px`,
+        transform: `scale(${scale})`, transformOrigin: 'top left',
+      }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function PreviewHost({ school, year, term, template, config, data, studentId }) {
   const [preview, setPreview] = useState(null);
   useEffect(() => {
@@ -312,7 +355,9 @@ function PreviewHost({ school, year, term, template, config, data, studentId }) 
   const { cards, ...rest } = preview;
   return (
     <div className="print-preview">
-      <ReportCard card={cards[0]} {...rest} />
+      <ReportPreview>
+        <ReportCard card={cards[0]} {...rest} />
+      </ReportPreview>
     </div>
   );
 }
@@ -411,7 +456,7 @@ function BroadsheetPrint({ payload, onClose }) {
         <button type="button" className="btn-secondary btn-sm" onClick={onClose}>Close</button>
         <button type="button" className="btn-primary btn-sm" onClick={() => window.print()}><Printer className="size-4" />Print</button>
       </div>
-      <div className="mx-auto max-w-[1100px] text-black" style={{ fontFamily: 'Inter, sans-serif' }}>
+      <div className="print-document mx-auto max-w-[1100px] text-black" style={{ fontFamily: 'Inter, sans-serif' }}>
         <div className="mb-3 flex items-center justify-between border-b-2 pb-2" style={{ borderColor: primary }}>
           <div className="flex items-center gap-3">
             {school.logo ? <img src={school.logo} alt="" className="size-12 object-contain" /> : null}
@@ -425,6 +470,7 @@ function BroadsheetPrint({ payload, onClose }) {
             <p className="text-xs">{className} · {term?.name} · {year?.name}</p>
           </div>
         </div>
+        <div className="print-table-scroll">
         <table className="w-full border-collapse text-[11px]">
           <thead>
             <tr style={{ background: primary, color: 'white' }}>
@@ -466,6 +512,7 @@ function BroadsheetPrint({ payload, onClose }) {
             </tr>
           </tbody>
         </table>
+        </div>
         <p className="mt-3 text-[10px] text-zinc-500">Printed {new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} · Weights: class {payload.config.weights?.class}% + exam {payload.config.weights?.exam}%</p>
       </div>
     </div>
@@ -572,7 +619,7 @@ function AnnualPrint({ payload, onClose }) {
         <button type="button" className="btn-secondary btn-sm" onClick={onClose}>Close</button>
         <button type="button" className="btn-primary btn-sm" onClick={() => window.print()}><Printer className="size-4" />Print</button>
       </div>
-      <div className="mx-auto max-w-[900px] text-black" style={{ fontFamily: 'Inter, sans-serif' }}>
+      <div className="print-document mx-auto max-w-[900px] text-black" style={{ fontFamily: 'Inter, sans-serif' }}>
         <div className="mb-3 flex items-center justify-between border-b-2 pb-2" style={{ borderColor: primary }}>
           <div className="flex items-center gap-3">
             {school.logo ? <img src={school.logo} alt="" className="size-12 object-contain" /> : null}
@@ -580,6 +627,7 @@ function AnnualPrint({ payload, onClose }) {
           </div>
           <div className="text-right"><p className="text-sm font-bold uppercase">End-of-Year Report</p><p className="text-xs">{className} · {payload.year?.name}</p></div>
         </div>
+        <div className="print-table-scroll">
         <table className="w-full border-collapse text-[11px]">
           <thead><tr style={{ background: primary, color: 'white' }}>
             <th className="border border-zinc-400 px-1.5 py-1 text-left">#</th><th className="border border-zinc-400 px-1.5 py-1 text-left">Student</th>
@@ -598,7 +646,8 @@ function AnnualPrint({ payload, onClose }) {
             ))}
           </tbody>
         </table>
-        <div className="mt-10 flex justify-between text-xs">
+        </div>
+        <div className="print-signatures mt-10 flex justify-between text-xs">
           <div className="w-48 border-t border-black pt-1 text-center">Class Teacher</div>
           <div className="w-48 border-t border-black pt-1 text-center">Headteacher</div>
         </div>
@@ -659,7 +708,7 @@ function TemplateTab({ schoolId, canWrite }) {
         </div>
 
         <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Colours</h3>
-        <div className="mb-5 grid grid-cols-3 gap-3">
+        <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {[['primary', 'Main colour'], ['accent', 'Accent (gold)'], ['text', 'Text']].map(([key, label]) => (
             <Field key={key} label={label}>
               <div className="flex items-center gap-2">
@@ -678,7 +727,7 @@ function TemplateTab({ schoolId, canWrite }) {
               <Switch checked={Boolean(tpl[key])} onChange={(v) => set(key, v)} disabled={!canWrite} label={label} />
             </div>
           ))}
-          <div className="grid grid-cols-2 gap-3 pt-1">
+          <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
             <Field label="Header layout">
               <Select value={tpl.headerLayout} onChange={(e) => set(e.target.value)} disabled={!canWrite}>
                 <option value="center">Centered</option><option value="left">Left aligned</option>
@@ -735,8 +784,10 @@ function SamplePreview({ template }) {
   };
   return (
     <div className="overflow-auto rounded-2xl bg-zinc-200/60 p-3 sm:p-5 dark:bg-zinc-800/60">
-      <div className="mx-auto w-full max-w-[720px]">
-        <ReportCard card={card} school={school} year={year} term={term} template={template} config={{ weights: DEFAULT_SCORE_WEIGHTS, scale: DEFAULT_GRADE_SCALE }} gradeScale={DEFAULT_GRADE_SCALE} printedAt={new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} />
+      <div className="mx-auto w-full min-w-0 max-w-[720px]">
+        <ReportPreview>
+          <ReportCard card={card} school={school} year={year} term={term} template={template} config={{ weights: DEFAULT_SCORE_WEIGHTS, scale: DEFAULT_GRADE_SCALE }} gradeScale={DEFAULT_GRADE_SCALE} printedAt={new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} />
+        </ReportPreview>
       </div>
     </div>
   );

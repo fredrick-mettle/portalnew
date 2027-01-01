@@ -84,7 +84,7 @@ export default function Legal({ kind = 'privacy' }) {
   const isPrivacy = kind === 'privacy';
   const title = isPrivacy ? 'Privacy policy' : 'Terms of use';
   return (
-    <div className="min-h-screen bg-cream-100 text-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="public-page min-h-dvh bg-cream-100 text-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
       <header className="mx-auto flex max-w-3xl items-center justify-between px-4 py-5 sm:px-6">
         <Link to="/" className="inline-flex items-center gap-2 text-sm font-semibold text-brand-800 hover:underline dark:text-brand-300"><ArrowLeft className="size-4" />Back to METPORTAL</Link>
         <nav className="flex gap-4 text-sm">

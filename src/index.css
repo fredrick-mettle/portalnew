@@ -86,6 +86,19 @@
   }
 }
 
+@media screen {
+  #root {
+    min-height: 100dvh;
+  }
+  body {
+    overflow-x: hidden;
+    overflow-x: clip;
+  }
+  img, video, canvas {
+    max-width: 100%;
+  }
+}
+
 @layer components {
   .card {
     @apply rounded-2xl bg-white border border-cream-300/80 shadow-card dark:bg-zinc-900 dark:border-zinc-800;
@@ -138,6 +151,300 @@
   }
 }
 
+/* Keep the fixed-size paper preview inside its responsive container. The inline
+   transform is reset by the print rules below; print output remains A4-sized. */
+.report-preview-frame,
+.print-table-scroll {
+  min-width: 0;
+}
+.report-preview-frame {
+  overflow: hidden;
+}
+
+/* Phone-first app shell. These rules intentionally live outside the utility layers so
+   they also cover hand-written inputs and small icon buttons used by individual pages. */
+@media screen and (max-width: 639px) {
+  body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+  html, body, #root {
+    max-width: 100%;
+  }
+  main, section, article, .card {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  p, td, th {
+    overflow-wrap: anywhere;
+  }
+  input, select, textarea, .input {
+    min-width: 0;
+  }
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select, textarea {
+    font-size: 16px; /* Prevents iOS Safari from zooming when a field is focused. */
+  }
+  .input {
+    min-height: 2.75rem;
+  }
+  textarea.input {
+    min-height: 6rem;
+  }
+  .btn, .btn-primary, .btn-gold, .btn-secondary, .btn-ghost, .btn-danger, .btn-sm {
+    min-height: 2.75rem;
+  }
+  .btn-sm {
+    min-width: 2.75rem;
+    padding-top: 0.625rem;
+    padding-bottom: 0.625rem;
+  }
+  [role='tab'], [role='menuitem'] {
+    min-height: 2.5rem;
+  }
+  button[aria-label]:not([role='switch']) {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  .public-page > header a,
+  .public-page > header button,
+  .app-header a {
+    min-height: 2.75rem;
+  }
+  .app-header a {
+    min-width: 2.75rem;
+  }
+  .mobile-modal-header button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  .fee-item-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .fee-item-row > input {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  .fee-item-amount {
+    grid-column: 1;
+    grid-row: 2;
+    width: 100%;
+  }
+  .fee-item-row > button {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .grading-scale-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .grading-scale-fields {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .grading-scale-row > button {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    margin-top: 0;
+  }
+  .public-page > header {
+    flex-wrap: wrap;
+    padding-top: max(1.25rem, env(safe-area-inset-top));
+  }
+  .public-hero {
+    padding-top: max(2.5rem, env(safe-area-inset-top));
+  }
+  .public-video-modal {
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
+  }
+  button, a, [role='tab'] {
+    touch-action: manipulation;
+  }
+  .page-header h1 span {
+    white-space: normal;
+  }
+  .page-header-actions,
+  .card-header-actions {
+    width: 100%;
+  }
+  .page-header-actions .btn,
+  .page-header-actions .btn-primary,
+  .page-header-actions .btn-secondary,
+  .page-header-actions .btn-gold,
+  .card-header-actions .btn,
+  .card-header-actions .btn-primary,
+  .card-header-actions .btn-secondary,
+  .card-header-actions .btn-gold {
+    flex: 1 1 auto;
+  }
+  .app-banner {
+    flex-wrap: wrap;
+  }
+  .banner-action {
+    width: 100%;
+  }
+  .banner-action > .btn,
+  .banner-action > .btn-primary,
+  .banner-action > .btn-secondary {
+    width: 100%;
+  }
+  .app-tabs {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .app-tabs [role='tab'] {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-width: 0;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.15;
+  }
+  .app-header {
+    padding-top: env(safe-area-inset-top);
+  }
+  .app-header-inner {
+    min-height: 4rem;
+  }
+  .app-header button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  .app-main {
+    padding-bottom: calc(7rem + env(safe-area-inset-bottom));
+  }
+  .mobile-drawer {
+    padding-top: max(1.25rem, env(safe-area-inset-top));
+    padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+    padding-left: max(0.875rem, env(safe-area-inset-left));
+    padding-right: max(0.875rem, env(safe-area-inset-right));
+  }
+  .mobile-drawer a, .mobile-drawer button {
+    min-height: 2.75rem;
+  }
+  .attendance-status {
+    width: 2.75rem;
+    height: 2.75rem;
+    flex-shrink: 0;
+  }
+  .more-page a, .more-page button {
+    min-height: 3rem;
+  }
+  .mobile-bottom-nav {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+  .mobile-bottom-nav-inner {
+    min-height: 4rem;
+    padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+  }
+  .mobile-bottom-nav a {
+    min-width: 0;
+    min-height: 3.5rem;
+    justify-content: center;
+  }
+  .mobile-bottom-nav a span {
+    max-width: 100%;
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    line-height: 1.1;
+    text-align: center;
+  }
+  .overflow-x-auto {
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .mobile-modal-overlay {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+  .mobile-modal {
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+  .mobile-modal-header, .mobile-modal-body {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+  .mobile-modal-footer {
+    flex-direction: column;
+    align-items: stretch;
+    padding-bottom: max(0.875rem, env(safe-area-inset-bottom));
+  }
+  .mobile-modal-footer > * {
+    width: 100%;
+  }
+  .app-toaster {
+    bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  }
+  .login-mode-switch {
+    width: 100%;
+  }
+  .login-mode-switch button {
+    flex: 1;
+    min-height: 2.75rem;
+    justify-content: center;
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+  .login-language {
+    margin-left: auto;
+  }
+  .app-toaster > div {
+    max-width: calc(100vw - 2rem);
+    border-radius: 1rem;
+    text-align: left;
+  }
+  .stat-value {
+    overflow-wrap: anywhere;
+  }
+  .print-table-scroll {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .print-document > .mb-3 {
+    flex-wrap: wrap;
+  }
+  .print-document > .mb-3 > div {
+    min-width: 0;
+  }
+  .print-signatures {
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+  .print-signatures > div {
+    width: min(12rem, 100%);
+  }
+  .report-preview-scaler {
+    transform-origin: top left;
+  }
+}
+
+@media screen and (max-width: 359px) {
+  .stat {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+  .stat > div:last-child {
+    flex: none;
+    width: 100%;
+  }
+  .stat-value {
+    font-size: 1.125rem;
+  }
+}
+
 @media print {
   @page { size: A4 portrait; margin: 0; }
   .no-print { display: none !important; }
@@ -151,4 +458,7 @@
   .report-sheet { width: 210mm; height: 296mm; overflow: hidden; break-inside: avoid; page-break-inside: avoid; break-after: page; page-break-after: always; }
   .print-pages > .report-sheet:last-child, .report-sheet:last-child { break-after: auto; page-break-after: auto; }
   .report-card { box-shadow: none !important; border: none !important; break-after: auto !important; page-break-after: auto !important; }
+  .report-preview-frame { height: auto !important; overflow: visible !important; }
+  .report-preview-scaler { width: auto !important; min-height: 0 !important; transform: none !important; }
+  .print-table-scroll { overflow: visible !important; }
 }

@@ -293,7 +293,7 @@ function QueueTab({ schoolId }) {
                       <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">{s?.name || 'Student'} <span className="font-normal text-zinc-400">· {log.phone || 'no phone'}</span></p>
                       <p className="text-xs text-zinc-500">{log.channel === 'sms' ? 'SMS' : 'WhatsApp'} · {new Date(log.created_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {log.status === 'sent' ? <Chip tone="green" icon={CheckCircle2}>Sent</Chip> : <Chip tone="gold" icon={Clock}>Waiting</Chip>}
                       <button type="button" className="btn-secondary btn-sm" onClick={() => openAgain(log, 'sms')}><Smartphone className="size-3.5" />SMS</button>
                       <button type="button" className="btn-primary btn-sm" onClick={() => openAgain(log, 'whatsapp')}><MessageCircle className="size-3.5" />WhatsApp</button>

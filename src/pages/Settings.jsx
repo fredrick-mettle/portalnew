@@ -922,8 +922,8 @@ function GradingTab({ schoolId }) {
           {[...scale].sort((a, b) => Number(b.min) - Number(a.min)).map((b) => {
             const setBand = (key) => (e) => { setScale((cur) => cur.map((x) => (x.id === b.id ? { ...x, [key]: e.target.value } : x))); setDirty(true); };
             return (
-              <div key={b.id} className="flex items-center gap-2">
-                <div className="grid flex-1 grid-cols-4 gap-2">
+              <div key={b.id} className="grading-scale-row flex items-center gap-2">
+                <div className="grading-scale-fields grid flex-1 grid-cols-4 gap-2">
                   <Field label="From %"><Input type="number" value={b.min} onChange={setBand('min')} className="!py-1.5" /></Field>
                   <Field label="To %"><Input type="number" value={b.max} onChange={setBand('max')} className="!py-1.5" /></Field>
                   <Field label="Grade"><Input value={b.grade} onChange={setBand('grade')} className="!py-1.5" /></Field>

@@ -99,8 +99,8 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-cream-100 dark:bg-zinc-950">
-      <div className="relative overflow-hidden bg-brand-800 pb-24 pt-10 text-white dark:bg-brand-950">
+    <div className="public-page flex min-h-dvh flex-col bg-cream-100 dark:bg-zinc-950">
+      <div className="public-hero relative overflow-hidden bg-brand-800 pb-24 pt-10 text-white dark:bg-brand-950">
         <div className="pointer-events-none absolute -right-24 -top-24 size-80 rounded-full bg-brand-700/60 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-32 -left-16 size-72 rounded-full bg-gold-500/20 blur-2xl" />
         <div className="relative mx-auto flex max-w-md flex-col items-center px-6 text-center">
@@ -113,9 +113,9 @@ export default function LoginPage() {
       </div>
 
       <div className="relative mx-auto -mt-16 w-full max-w-md px-4 pb-12">
-        <div className="card p-6 shadow-pop">
-          <div className="mb-5 flex items-center justify-between">
-            <div className="flex gap-1 rounded-xl bg-cream-200 p-1 dark:bg-zinc-800">
+        <div className="card p-4 shadow-pop sm:p-6">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+            <div className="login-mode-switch flex gap-1 rounded-xl bg-cream-200 p-1 dark:bg-zinc-800">
               <button type="button" onClick={() => { setMode('signin'); setError(''); }}
                 className={cx('flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition cursor-pointer', mode === 'signin' ? 'bg-white text-brand-900 shadow-sm dark:bg-zinc-700 dark:text-white' : 'text-zinc-600 dark:text-zinc-400')}>
                 <LogIn className="size-4" />{t('auth.signin')}
@@ -125,7 +125,7 @@ export default function LoginPage() {
                 <UserPlus className="size-4" />Register
               </button>
             </div>
-            <label className="relative">
+            <label className="login-language relative">
               <Languages className="pointer-events-none absolute left-2 top-1/2 size-4 -translate-y-1/2 text-zinc-400" />
               <select value={prefs.lang} onChange={(e) => setPrefs({ lang: e.target.value })} aria-label={t('settings.language')}
                 className="rounded-lg border border-zinc-300 bg-white py-1.5 pl-7 pr-1 text-xs font-medium dark:border-zinc-700 dark:bg-zinc-900">

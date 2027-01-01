@@ -97,14 +97,14 @@ export default function ParentPortal() {
   const visibleReceipt = selectedReceipt || (receipts.length ? receipts[0] : null);
 
   return (
-    <div className="min-h-dvh bg-cream-100 pb-16 text-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="public-page min-h-dvh bg-cream-100 pb-16 text-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
       <style>{`@media print { body * { visibility: hidden !important; } #parent-report, #parent-report * { visibility: ${printTarget === 'report' ? 'visible' : 'hidden'} !important; } #parent-receipts, #parent-receipts * { visibility: ${printTarget === 'receipts' ? 'visible' : 'hidden'} !important; } #parent-report, #parent-receipts { position: absolute; inset: 0; margin: 0 auto; box-shadow: none !important; border: none !important; } .no-print { display: none !important; } }`}</style>
-      <header className="no-print mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
+      <header className="no-print mx-auto flex max-w-5xl flex-col items-start gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <Link to="/" className="flex items-center gap-2.5">
           <span className="flex size-9 items-center justify-center rounded-xl bg-brand-700 text-white dark:bg-brand-500 dark:text-brand-950"><BookOpen className="size-5" /></span>
           <span className="font-display text-lg font-bold text-brand-900 dark:text-brand-100">METPORTAL</span>
         </Link>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link to="/check" className="btn-ghost btn-sm">No-login checker</Link>
           {session ? <button type="button" className="btn-ghost btn-sm" onClick={signOut}><LogIn className="size-4" />Sign out</button> : null}
         </div>

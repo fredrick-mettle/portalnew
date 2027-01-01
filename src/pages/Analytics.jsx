@@ -126,16 +126,16 @@ export default function Analytics() {
           <div className="grid gap-5 lg:grid-cols-2">
             <Card className="p-5">
               <CardHeader className="!border-0 !px-0 !pb-4" title="Average across terms" subtitle="Class average for each term with scores" />
-              <div className="flex items-end gap-5">
-                <div className="flex h-44 flex-1 items-end justify-around gap-3 border-b border-cream-300 pb-0 dark:border-zinc-700">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:gap-5">
+                <div className="flex h-44 w-full min-w-0 flex-1 items-end justify-around gap-3 border-b border-cream-300 pb-0 dark:border-zinc-700">
                   {trend.map((t, i) => (
-                    <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
+                    <div key={i} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
                       <span className="text-xs font-bold tabular-nums text-zinc-700 dark:text-zinc-200">{t.value !== null ? `${t.value}%` : '—'}</span>
                       <div className={cx('w-full max-w-16 rounded-t-lg transition-all', i === latestTermIndex(data) ? 'bg-brand-700 dark:bg-brand-400' : 'bg-brand-300 dark:bg-brand-500/50')} style={{ height: `${t.value !== null ? Math.max(4, t.value) : 2}%` }} />
                     </div>
                   ))}
                 </div>
-                <div className="flex gap-3 pb-0">{trend.map((t, i) => <span key={i} className="w-14 text-center text-[11px] font-medium text-zinc-500">{t.label}</span>)}</div>
+                <div className="flex flex-wrap gap-2 pb-0 sm:gap-3">{trend.map((t, i) => <span key={i} className="min-w-12 flex-1 text-center text-[11px] font-medium text-zinc-500 sm:w-14 sm:flex-none">{t.label}</span>)}</div>
               </div>
             </Card>
 
@@ -145,11 +145,11 @@ export default function Analytics() {
                 <ul className="space-y-2.5">
                   {[...subjAvgs].sort((a, b) => (b.average ?? 0) - (a.average ?? 0)).map((s) => (
                     <li key={s.subject_id} className="flex items-center gap-3">
-                      <span className="w-36 truncate text-sm font-medium text-zinc-700 dark:text-zinc-200">{s.name}</span>
-                      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-cream-200 dark:bg-zinc-800">
+                      <span className="w-24 shrink-0 truncate text-sm font-medium text-zinc-700 sm:w-36 dark:text-zinc-200">{s.name}</span>
+                      <div className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-cream-200 dark:bg-zinc-800">
                         <div className={cx('h-full rounded-full', s.average >= 70 ? 'bg-brand-600' : s.average >= 50 ? 'bg-gold-500' : 'bg-red-500')} style={{ width: `${Math.min(100, s.average || 0)}%` }} />
                       </div>
-                      <span className="w-12 text-right text-sm font-bold tabular-nums text-zinc-700 dark:text-zinc-200">{s.average !== null ? `${s.average}%` : '—'}</span>
+                      <span className="w-10 shrink-0 text-right text-sm font-bold tabular-nums text-zinc-700 sm:w-12 dark:text-zinc-200">{s.average !== null ? `${s.average}%` : '—'}</span>
                     </li>
                   ))}
                 </ul>
