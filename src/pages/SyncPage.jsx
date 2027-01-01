@@ -19,6 +19,7 @@ import { encryptBackup, decryptBackup, serializeBackup, parseBackup, BACKUP_VERS
 import { formatMoney } from '../lib/calc/fees.js';
 import { round2 } from '../lib/calc/grading.js';
 import { api } from '../sync/api.js';
+import SecurityCenter from '../ui/SecurityCenter.jsx';
 
 const TABLE_LABELS = {
   schools: 'School profile', users: 'Users & staff', academicYears: 'Academic years', terms: 'Terms', classes: 'Classes',
@@ -85,6 +86,7 @@ export default function SyncPage() {
         { id: 'status', label: 'Status', icon: RefreshCw },
         { id: 'conflicts', label: 'Conflict log', icon: History, count: conflicts?.length || 0 },
         { id: 'backup', label: 'Backup & restore', icon: ShieldCheck },
+        ...(role === 'school_admin' || role === 'headteacher' ? [{ id: 'monitoring', label: 'Server health', icon: ShieldCheck }] : []),
         { id: 'subscription', label: 'Subscription', icon: CreditCard },
       ]} />
 
@@ -186,6 +188,7 @@ export default function SyncPage() {
           <BackupPanel school={school} user={user} onRestored={() => window.location.reload()} />
         </div>
       ) : null}
+      {tab === 'monitoring' && (role === 'school_admin' || role === 'headteacher') ? <SecurityCenter monitoringOnly schoolName={school?.name} /> : null}
       {tab === 'subscription' ? <SubscriptionPanel subscription={subscription} canWrite={canWrite} school={school} role={role} online={online} /> : null}
 
       <ConfirmDialog

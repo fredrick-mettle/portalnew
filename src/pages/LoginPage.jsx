@@ -1,7 +1,7 @@
 // Sign-in and school registration. Works offline with a previously used account.
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, Eye, EyeOff, LogIn, School, WifiOff, UserPlus, Languages, Sparkles, SearchCheck } from 'lucide-react';
+import { BookOpen, Eye, EyeOff, LogIn, School, WifiOff, UserPlus, Languages, Sparkles, SearchCheck, ShieldCheck } from 'lucide-react';
 import { useApp } from '../ui/context.js';
 import { useT, setPrefs } from '../ui/usePrefs.js';
 import { LANGUAGES } from '../i18n/translations.js';
@@ -13,7 +13,7 @@ import { setSession } from '../sync/engine.js';
 import { publicUser, hashPassword } from '../../shared/password.js';
 
 export default function LoginPage() {
-  const { login, online, enterDemo } = useApp();
+  const { login, verifyMfa, online, enterDemo } = useApp();
   const [demoBusy, setDemoBusy] = useState(false);
   const { t, prefs } = useT();
   const [mode, setMode] = useState(() => {
@@ -23,6 +23,9 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [showPw, setShowPw] = useState(false);
+  const [mfaChallenge, setMfaChallenge] = useState(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaBusy, setMfaBusy] = useState(false);
   const [form, setForm] = useState({ username: '', password: '', school_name: '', admin_name: '', phone: '' });
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -32,8 +35,21 @@ export default function LoginPage() {
     setBusy(true); setError(''); setInfo('');
     const res = await login({ username: form.username, password: form.password });
     setBusy(false);
-    if (res?.error) setError(res.error);
+    if (res?.requiresMfa) {
+      setMfaChallenge(res.challenge);
+      setMfaCode('');
+      setError('');
+    } else if (res?.error) setError(res.error);
     else if (res?.offline) setInfo('Signed in offline. Your changes will sync when you get internet.');
+  }
+
+  async function onVerifyMfa(e) {
+    e.preventDefault();
+    setMfaBusy(true); setError('');
+    const res = await verifyMfa({ challenge: mfaChallenge, code: mfaCode, password: form.password, username: form.username });
+    setMfaBusy(false);
+    if (res?.error) setError(res.error);
+    else { setMfaChallenge(null); setMfaCode(''); }
   }
 
   async function onRegister(e) {
@@ -122,7 +138,19 @@ export default function LoginPage() {
           {error ? <Banner tone="danger" className="mb-4">{error}</Banner> : null}
           {info ? <Banner tone="success" className="mb-4">{info}</Banner> : null}
 
-          {mode === 'signin' ? (
+          {mfaChallenge ? (
+            <form onSubmit={onVerifyMfa} className="space-y-4">
+              <div className="rounded-2xl bg-brand-50 p-4 text-sm text-brand-900 dark:bg-brand-500/10 dark:text-brand-100">
+                <p className="flex items-center gap-2 font-semibold"><ShieldCheck className="size-5" />Two-factor authentication</p>
+                <p className="mt-1 text-xs leading-relaxed opacity-90">Your password was accepted. Enter the 6-digit code from your authenticator app to finish signing in.</p>
+              </div>
+              <Field label="Authenticator code" required>
+                <Input autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={mfaCode} onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" required />
+              </Field>
+              <button type="submit" className="btn-primary w-full" disabled={mfaBusy || mfaCode.length !== 6}>{mfaBusy ? <Spinner /> : <ShieldCheck className="size-4" />}Verify &amp; sign in</button>
+              <button type="button" className="btn-ghost w-full" onClick={() => { setMfaChallenge(null); setMfaCode(''); setError(''); }}>Back to password sign in</button>
+            </form>
+          ) : mode === 'signin' ? (
             <form onSubmit={onSignIn} className="space-y-4">
               <Field label={t('auth.username')} required>
                 <Input autoFocus autoCapitalize="none" autoComplete="username" value={form.username} onChange={set('username')} placeholder="e.g. kwame" required />
@@ -172,9 +200,10 @@ export default function LoginPage() {
             </p>
           </div>
 
-          <div className="mt-4 flex items-center justify-center gap-4 text-xs">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs">
             <Link to="/" className="font-medium text-brand-800 hover:underline dark:text-brand-300">← About METPORTAL</Link>
             <Link to="/check" className="flex items-center gap-1 font-medium text-brand-800 hover:underline dark:text-brand-300"><SearchCheck className="size-3.5" />Check exam results</Link>
+            <Link to="/parent" className="font-medium text-brand-800 hover:underline dark:text-brand-300">Guardian parent portal</Link>
           </div>
         </div>
       </div>

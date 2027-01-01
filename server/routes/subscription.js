@@ -6,6 +6,7 @@ import { getSubscription, refreshSubscription } from '../auth.js';
 import { requireAuth, requireRole, wrap } from '../middleware.js';
 import { hashPassword, publicUser } from '../../shared/password.js';
 import { SUBSCRIPTION_FEE_PESEWAS, nextPaidUntilMonths } from '../../shared/subscription.js';
+import { recordAudit } from '../audit.js';
 
 export const subscriptionRouter = Router();
 export const adminRouter = Router();
@@ -77,6 +78,7 @@ adminRouter.post('/schools/:id/payment', requireAuth, requireRole('super_admin')
     recorded_by: req.user.id, created_at: ts,
   };
   await store.insertPayment(payment);
+  await recordAudit({ user: req.user, schoolId: req.params.id, action: 'subscription.payment_recorded', details: { payment_id: payment.id, amount, months } });
   res.json({ subscription: await getSubscription(req.params.id), payment });
 }));
 
@@ -91,6 +93,7 @@ adminRouter.post('/schools/:id/status', requireAuth, requireRole('super_admin'),
   if (req.body?.trial_days) paidUntil = Date.now() + Math.max(0, Number(req.body.trial_days)) * 24 * 60 * 60 * 1000;
   const store = await getStore();
   await store.upsertSubscription({ schoolId: req.params.id, status, paidUntil, updatedAt: new Date().toISOString() });
+  await recordAudit({ user: req.user, schoolId: req.params.id, action: 'subscription.status_changed', details: { status, paid_until: paidUntil } });
   res.json({ subscription: await getSubscription(req.params.id) });
 }));
 
@@ -100,6 +103,7 @@ adminRouter.delete('/schools/:id', requireAuth, requireRole('super_admin'), wrap
   if (!school) return res.status(404).json({ error: 'School not found.' });
   const ts = new Date().toISOString();
   await putRecord('schools', { ...school, deleted_at: ts, updated_at: ts });
+  await recordAudit({ user: req.user, schoolId: req.params.id, action: 'school.deactivated', details: { school_id: req.params.id } });
   res.json({ ok: true });
 }));
 
@@ -112,6 +116,7 @@ adminRouter.post('/schools/:id/reset-admin', requireAuth, requireRole('super_adm
   for (const admin of admins) {
     await putRecord('users', { ...admin, password_hash: pw.hash, password_salt: pw.salt, password_iterations: pw.iterations, updated_at: new Date().toISOString() });
   }
+  await recordAudit({ user: req.user, schoolId: req.params.id, action: 'school.admin_password_reset', details: { admin_count: admins.length } });
   res.json({ ok: true, username: admins[0].username, temp_password: tempPassword });
 }));
 

@@ -9,6 +9,7 @@ import { Router } from 'express';
 import { getStore, listRecords, putRecords, tx } from '../db.js';
 import { requireAuth, requireRole, wrap } from '../middleware.js';
 import { SYNC_TABLES } from '../../shared/constants.js';
+import { recordAudit } from '../audit.js';
 
 export const cronRouter = Router();
 export const backupsRouter = Router();
@@ -109,9 +110,11 @@ cronRouter.get('/backups', wrap(async (req, res) => {
     try {
       const meta = await createSchoolBackup(school.id);
       created.push({ school_id: school.id, name: school.name, record_count: meta.record_count, size: meta.size });
+      await recordAudit({ schoolId: school.id, action: 'backup.cron_created', details: { backup_id: meta.id } });
     } catch (err) {
       console.error('[backup cron]', school.id, err);
       failed.push({ school_id: school.id, error: String(err?.message || err) });
+      await recordAudit({ schoolId: school.id, action: 'backup.cron_failed', status: 'failed', details: { error: String(err?.message || err).slice(0, 200) } });
     }
   }
   res.json({ ok: failed.length === 0, schools: schools.length, created, failed, at: new Date().toISOString() });
@@ -137,21 +140,23 @@ backupsRouter.post('/create', requireAuth, canSeeBackups, wrap(async (req, res) 
     return res.status(429).json({ error: 'A snapshot was made less than 10 minutes ago. Try again later.', backups: existing });
   }
   const meta = await createSchoolBackup(schoolId);
+  await recordAudit({ user: req.user, action: 'backup.created', details: { backup_id: meta.id, record_count: meta.record_count } });
   res.json({ backup: meta, backups: await store.listBackups(schoolId) });
 }));
 
-async function sendBackup(res, backupId, schoolIdOrNull) {
+async function sendBackup(res, backupId, schoolIdOrNull, user = null) {
   const store = await getStore();
   const backup = await store.getBackup(backupId);
   if (!backup) return res.status(404).json({ error: 'Backup not found.' });
   if (schoolIdOrNull && backup.school_id !== schoolIdOrNull) return res.status(404).json({ error: 'Backup not found.' });
+  await recordAudit({ user, schoolId: backup.school_id, action: 'backup.downloaded', details: { backup_id: backup.id } });
   res.setHeader('Content-Disposition', `attachment; filename="metportal-backup-${backup.school_id.slice(0, 8)}-${backup.created_at.slice(0, 10)}.json"`);
   res.setHeader('Content-Type', 'application/json');
   return res.send(backup.data);
 }
 
 backupsRouter.get('/:id/download', requireAuth, canSeeBackups, wrap(async (req, res) => {
-  return sendBackup(res, req.params.id, req.user.school_id);
+  return sendBackup(res, req.params.id, req.user.school_id, req.user);
 }));
 
 // School admins restore their OWN school's snapshot. Destructive, so it must be confirmed
@@ -162,6 +167,7 @@ backupsRouter.post('/:id/restore', requireAuth, requireRole('school_admin'), wra
   const backup = await store.getBackup(req.params.id);
   if (!backup || backup.school_id !== req.user.school_id) return res.status(404).json({ error: 'Backup not found.' });
   const result = await restoreSchoolBackup(backup);
+  await recordAudit({ user: req.user, action: 'backup.restored', details: { backup_id: backup.id, restored: result.restored } });
   res.json({ ok: true, ...result, backups: await store.listBackups(req.user.school_id) });
 }));
 
@@ -175,11 +181,12 @@ backupsRouter.get('/admin/list', requireAuth, requireRole('super_admin'), wrap(a
 
 backupsRouter.post('/admin/:schoolId/create', requireAuth, requireRole('super_admin'), wrap(async (req, res) => {
   const meta = await createSchoolBackup(req.params.schoolId);
+  await recordAudit({ user: req.user, schoolId: req.params.schoolId, action: 'backup.created', details: { backup_id: meta.id, record_count: meta.record_count } });
   res.json({ backup: meta });
 }));
 
 backupsRouter.get('/admin/:id/download', requireAuth, requireRole('super_admin'), wrap(async (req, res) => {
-  return sendBackup(res, req.params.id, null);
+  return sendBackup(res, req.params.id, null, req.user);
 }));
 
 backupsRouter.post('/admin/:id/restore', requireAuth, requireRole('super_admin'), wrap(async (req, res) => {
@@ -188,11 +195,15 @@ backupsRouter.post('/admin/:id/restore', requireAuth, requireRole('super_admin')
   const backup = await store.getBackup(req.params.id);
   if (!backup) return res.status(404).json({ error: 'Backup not found.' });
   const result = await restoreSchoolBackup(backup);
+  await recordAudit({ user: req.user, schoolId: backup.school_id, action: 'backup.restored', details: { backup_id: backup.id, restored: result.restored } });
   res.json({ ok: true, ...result });
 }));
 
 backupsRouter.delete('/admin/:id', requireAuth, requireRole('super_admin'), wrap(async (req, res) => {
   const store = await getStore();
+  const backup = await store.getBackup(req.params.id);
+  if (!backup) return res.status(404).json({ error: 'Backup not found.' });
   await store.deleteBackup(req.params.id);
+  await recordAudit({ user: req.user, schoolId: backup.school_id, action: 'backup.deleted', details: { backup_id: backup.id } });
   res.json({ ok: true });
 }));

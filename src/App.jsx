@@ -10,6 +10,7 @@ const Landing = lazy(() => import('./pages/Landing.jsx'));
 const Legal = lazy(() => import('./pages/Legal.jsx'));
 const Faq = lazy(() => import('./pages/Faq.jsx'));
 const ResultsCheck = lazy(() => import('./pages/ResultsCheck.jsx'));
+const ParentPortal = lazy(() => import('./pages/ParentPortal.jsx'));
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
 const SetupWizard = lazy(() => import('./pages/SetupWizard.jsx'));
 const Students = lazy(() => import('./pages/Students.jsx'));
@@ -57,6 +58,7 @@ function AppRoutes() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/faq" element={<Faq />} />
           <Route path="/check" element={<ResultsCheck />} />
+          <Route path="/parent" element={<ParentPortal />} />
           <Route path="/privacy" element={<Legal kind="privacy" />} />
           <Route path="/terms" element={<Legal kind="terms" />} />
           <Route path="*" element={<Navigate to="/" replace />} />
@@ -74,6 +76,7 @@ function AppRoutes() {
         <Routes>
           <Route path="/faq" element={<Faq />} />
           <Route path="/check" element={<ResultsCheck />} />
+          <Route path="/parent" element={<ParentPortal />} />
           <Route element={<Layout />}>
             <Route path="/superadmin" element={<SuperAdmin />} />
             <Route path="*" element={<Navigate to="/superadmin" replace />} />
@@ -88,6 +91,7 @@ function AppRoutes() {
       <Routes>
         <Route path="/faq" element={<Faq />} />
         <Route path="/check" element={<ResultsCheck />} />
+        <Route path="/parent" element={<ParentPortal />} />
         <Route path="/privacy" element={<Legal kind="privacy" />} />
         <Route path="/terms" element={<Legal kind="terms" />} />
         <Route element={<Layout />}>

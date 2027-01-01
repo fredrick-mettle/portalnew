@@ -15,6 +15,12 @@ function studentFields(input) {
     guardian_name: String(input.guardian_name || '').trim(),
     guardian_phone: String(input.guardian_phone || '').trim(),
     guardian_email: String(input.guardian_email || '').trim(),
+    parent_history_opt_in: input.parent_history_opt_in === true,
+    notification_consent: {
+      whatsapp: input.notification_consent?.whatsapp === true,
+      sms: input.notification_consent?.sms === true,
+      updated_at: input.notification_consent?.updated_at || null,
+    },
     address: String(input.address || '').trim(),
     photo: input.photo ?? null,
     notes: input.notes || '',

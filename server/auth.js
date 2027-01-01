@@ -3,6 +3,8 @@
 import crypto from 'node:crypto';
 import { hashPassword, verifyPassword, publicUser } from '../shared/password.js';
 import { getStore, getRecord, putRecord, listRecords, getMeta, setMeta } from './db.js';
+import { createMfaChallenge, mfaRequired } from './mfa.js';
+import { recordAudit } from './audit.js';
 
 const SESSION_DAYS = 30;
 
@@ -51,13 +53,28 @@ export async function findUserByUsername(username) {
 
 export async function login({ username, password }) {
   const user = await findUserByUsername(username);
-  if (!user) return { error: 'Incorrect username or password.', status: 401 };
-  if (user.active === false) return { error: 'This account has been disabled.', status: 403 };
+  if (!user) {
+    await recordAudit({ action: 'auth.login_failed', status: 'failed', details: { reason: 'unknown_user' } });
+    return { error: 'Incorrect username or password.', status: 401 };
+  }
+  if (user.active === false) {
+    await recordAudit({ user, action: 'auth.login_failed', status: 'failed', details: { reason: 'disabled' } });
+    return { error: 'This account has been disabled.', status: 403 };
+  }
   const ok = await verifyPassword(password, user);
-  if (!ok) return { error: 'Incorrect username or password.', status: 401 };
+  if (!ok) {
+    await recordAudit({ user, action: 'auth.login_failed', status: 'failed', details: { reason: 'bad_password' } });
+    return { error: 'Incorrect username or password.', status: 401 };
+  }
   // Make sure the synced user record is visible to other devices.
   await putRecord('users', user);
+  if (await mfaRequired(user)) {
+    const challenge = await createMfaChallenge(user);
+    await recordAudit({ user, action: 'auth.mfa_challenge', details: { method: 'totp' } });
+    return { requires_mfa: true, challenge, status: 202 };
+  }
   const session = await createSession(user);
+  await recordAudit({ user, action: 'auth.login' });
   return { user: publicUser(user), token: session.token, expires_at: session.expires_at };
 }
 
@@ -98,6 +115,7 @@ export async function registerSchool({ school_name, admin_name, username, passwo
   await store.upsertSubscription({ schoolId, status: 'trial', paidUntil: trialEnds, updatedAt: ts });
 
   const session = await createSession(user);
+  await recordAudit({ user, schoolId, action: 'school.registered' });
   return { user: publicUser(user), token: session.token, expires_at: session.expires_at, school };
 }
 
@@ -152,6 +170,7 @@ export async function adoptSchool({ school, user }) {
   await store.upsertSubscription({ schoolId, status: 'trial', paidUntil: trialEnds, updatedAt: ts });
 
   const session = await createSession(userRec);
+  await recordAudit({ user: userRec, schoolId, action: 'school.adopted' });
   return { user: publicUser(userRec), token: session.token, expires_at: session.expires_at, school: schoolRec };
 }
 

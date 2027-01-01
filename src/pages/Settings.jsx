@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Settings as SettingsIcon, School, Users, CalendarRange, SlidersHorizontal, Palette, Plus, Trash2, Upload, Pencil,
-  UserPlus, KeyRound, BookOpen, Check, SearchCheck, Copy, ExternalLink, GraduationCap, MessageCircle, CalendarClock,
+  UserPlus, KeyRound, BookOpen, Check, SearchCheck, Copy, ExternalLink, GraduationCap, MessageCircle, CalendarClock, ShieldCheck,
 } from 'lucide-react';
 import { useApp } from '../ui/context.js';
 import {
@@ -33,6 +33,9 @@ import { ROLE_LABELS } from '../../shared/constants.js';
 import { hashPassword, verifyPassword } from '../../shared/password.js';
 import { getSession } from '../sync/engine.js';
 import { api } from '../sync/api.js';
+import MfaSettingsCard from '../ui/MfaSettingsCard.jsx';
+import NotificationSettingsCard from '../ui/NotificationSettingsCard.jsx';
+import SecurityCenter from '../ui/SecurityCenter.jsx';
 
 export default function SettingsPage() {
   const { school, user, role, canWrite, online, isAdminLike } = useApp();
@@ -45,6 +48,7 @@ export default function SettingsPage() {
     ...(isSchoolAdmin ? [{ id: 'staff', label: 'Staff', icon: Users }] : []),
     { id: 'academic', label: 'Years, terms & classes', icon: CalendarRange },
     ...(canEditSchool ? [{ id: 'grading', label: 'Grading & weights', icon: SlidersHorizontal }] : []),
+    ...(isAdminLike ? [{ id: 'security', label: 'Security & alerts', icon: ShieldCheck }] : []),
     { id: 'preferences', label: 'Language & appearance', icon: Palette },
     { id: 'account', label: 'My account', icon: KeyRound },
   ];
@@ -59,6 +63,7 @@ export default function SettingsPage() {
       {tab === 'staff' && isSchoolAdmin ? <StaffTab school={school} me={user} /> : null}
       {tab === 'academic' ? <AcademicTab school={school} canEdit={canEditSchool} role={role} me={user} /> : null}
       {tab === 'grading' && canEditSchool ? <GradingTab schoolId={school.id} /> : null}
+      {tab === 'security' && isAdminLike ? <SecurityCenter schoolName={school.name} /> : null}
       {tab === 'preferences' ? <PreferencesTab /> : null}
       {tab === 'account' ? <AccountTab user={user} /> : null}
     </div>
@@ -129,6 +134,7 @@ function ProfileTab({ school, canEdit }) {
         </form>
       </Card>
       <ResultsCheckerCard school={school} canEdit={canEdit} />
+      {canEdit ? <NotificationSettingsCard school={school} canEdit={canEdit} /> : null}
     </div>
   );
 }
@@ -979,7 +985,7 @@ function PreferencesTab() {
 // ---------- My account ----------
 
 function AccountTab({ user }) {
-  const { online } = useApp();
+  const { online, refreshSessionFromServer } = useApp();
   const [form, setForm] = useState({ current: '', next: '', confirm: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -1037,6 +1043,7 @@ function AccountTab({ user }) {
           <div className="flex justify-end"><button type="submit" className="btn-primary" disabled={busy}>{busy ? <Spinner /> : <KeyRound className="size-4" />}Change password</button></div>
         </form>
       </Card>
+      <div className="lg:col-span-2"><MfaSettingsCard user={user} onChanged={refreshSessionFromServer} /></div>
     </div>
   );
 }

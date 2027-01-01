@@ -33,6 +33,13 @@ Environment variables (see `.env.example`):
 | `PORT` | `3001` | API port |
 | `DB_FILE` | `server/data/schoolportal.db` | SQLite database file |
 | `SUPERADMIN_PASSWORD` | random (printed once at first start) | Password for the `superadmin` account created on first run |
+| `CRON_SECRET` | unset | Bearer secret for authenticated backup and notification cron requests; required before those cron routes run. |
+| `PUBLIC_RATE_LIMIT` | `30` | Public checker attempts per IP per minute. |
+| `BACKUP_KEEP` | `8` | Number of server snapshots retained per school. |
+| `PUBLIC_APP_URL` | `VERCEL_URL` when available | Public origin used to include the `/parent` portal link in result alerts. |
+| `NOTIFICATION_WEBHOOK_URL` / `NOTIFICATION_WEBHOOK_TOKEN` | unset | Shared provider webhook and optional bearer token for guardian notifications. |
+| `WHATSAPP_WEBHOOK_URL` / `WHATSAPP_WEBHOOK_TOKEN` | unset | WhatsApp-specific provider override; falls back to the shared webhook settings. |
+| `SMS_WEBHOOK_URL` / `SMS_WEBHOOK_TOKEN` | unset | SMS-specific provider override; falls back to the shared webhook settings. |
 | `MOMO_NUMBER` | unset | Mobile Money number schools pay their subscription to (shown on Sync & Backup → Subscription). |
 | `MOMO_NAME` | unset | Name shown next to the MoMo number (e.g. the account holder). |
 | `DATABASE_URL` | unset | Postgres connection string. When set the API uses Postgres (Supabase) instead of the SQLite file — this is how the Vercel function stores data. Use Supabase's shared pooler, transaction mode (`aws-<N>-<region>.pooler.supabase.com:6543`, user `postgres.<ref>`); copy the exact host from the Supabase Connect dialog — `<N>` is the project's cluster and cannot be guessed (a wrong `N` gives `tenant/user ... not found`). |
@@ -44,7 +51,7 @@ For a production-style run: `npm run build && npm run start` (the API serves `di
 ## Test
 
 ```bash
-npm test             # vitest: 26 files, 281 tests — calc units, API end-to-end, a two-device teacher journey, jsdom page renders, the offline registration flow, and the demo school
+npm test             # vitest: calc units, API end-to-end, guardian parent portal, security/MFA, sync, backups, jsdom page renders, offline registration and demo flows
 ```
 
 ## How it works
@@ -58,9 +65,11 @@ npm test             # vitest: 26 files, 281 tests — calc units, API end-to-en
 - **Demo school** — “Try a demo school” on the login screen loads a finished sample school (2 classes, 12 students, 54 Term 1 scores, comments, 3 days of attendance, fee structures, payments, templates and a timetable) kept on this device only — it never enters the outbox or syncs. Demo logins all use the password `demo123` (`demo_admin`, `demo_head`, `demo_teacher1`, `demo_teacher2`, `demo_accountant`). Leave the demo on Sync & Backup or by signing out.
 - **Academic-year rollover** — Settings → Years, terms & classes → "Start 2027/2028": creates the new year with Term 1–3, makes it current, recreates one class per level (subjects copied, so score entry works from day one), promotes every student (kg1 → kg2 → … → Basic 6 → JHS 1) and marks JHS 3 students as completed. The destination per class can be overridden (keep a class back, graduate early). The old year is left untouched, so last year's results, broadsheets and report cards stay available (`rolloverYear` in `src/db/school.js`, planning helpers in `src/lib/calc/rollover.js`).
 - **Server-side scheduled backups** — a weekly Vercel cron (Mondays 02:00 UTC, `vercel.json` → `crons`) snapshots every live school's records into the `school_backups` table, authenticated with `Authorization: Bearer <CRON_SECRET>` (env `CRON_SECRET`; the route answers 503 until it is set). School admins and headteachers see, create and download their own school's snapshots from Sync & Backup → Backup & restore; the super admin manages all of them under `/api/backups/admin/*`. The newest `BACKUP_KEEP` (default 8) snapshots per school are kept. Snapshots contain staff accounts (needed for a full restore) — the school's own device backups stay AES-encrypted and private. **Self-restore:** a school admin can restore their own school from any snapshot (`POST /api/backups/:id/restore`) and the super admin from any school's (`POST /api/backups/admin/:id/restore`); both require `{ "confirm": "RESTORE" }`. Restore writes the snapshot's records back with a fresh `updated_at` (devices pull them on the next sync), keeps records created after the snapshot, and first takes an automatic pre-restore snapshot so it can be undone. Downloaded server snapshots (`format: MPSERVERBACKUP`) can also be loaded onto a single device via the Restore card in Sync & Backup.
+- **Parent history and printable documents** — `/parent` is a guardian-only portal. A student must have `parent_history_opt_in` and a registered guardian phone; the parent signs in with the school, index number, date of birth and matching phone, receives a short-lived server-side session, and can open previous terms and print/save report cards and fee receipts as PDF. The original no-login checker remains at `/check`; without guardian verification it only exposes the current enrollment's year. Parent sessions are revalidated against current consent on every request.
+- **Automated WhatsApp/SMS queue** — Settings → Profile → “Automated guardian notifications” enables result-ready and payment-receipt queueing for the school. Each student also has separate WhatsApp/SMS consent controls under Students → Edit → Guardian permissions. The server stores notification events separately from synced records, processes them through the configured provider webhook and a daily cron (06:00 UTC; Hobby supports daily schedules), and exposes queue/retry status in Settings → Security & alerts. Use “Process queue” for an immediate delivery attempt. A `sent` status means only that the provider returned a successful response; it is not a read or handset-delivery receipt. Existing WhatsApp/SMS deep-link sharing remains available and is not automatic delivery.
 - **WhatsApp share** — Reports → Report cards → "Send result on WhatsApp" sends the selected student's result summary (average, position, checker link) to their guardian via `wa.me`; Settings → Public results checker → "WhatsApp" shares the checker invite. Message text built in `src/lib/share.js`.
 - **"Results are ready" nudge** — when ≥80% of a term's expected score grid is entered (`src/lib/calc/readiness.js`), admins see a banner on the Dashboard and on Report cards offering to announce it to parents on WhatsApp (with the checker link) — or to switch the checker on when it is still off. Dismissing or sharing marks the term as announced (setting `results_announced`).
-- **Landing page & public results checker** — visitors who are not signed in get a public marketing page at `/` (`src/pages/Landing.jsx`: features, product-preview mockups, sample testimonials, GH₵100/month pricing with the MoMo details, links to register and log in) and a no-login parent results checker at `/check` (`src/pages/ResultsCheck.jsx`). Schools opt in from Settings → Profile → “Public results checker”; the server exposes `GET /api/public/schools` (opted-in, non-deleted schools) and `POST /api/public/results` (school id + student index number + date of birth + optional term id) in `server/routes/public.js`. Responses contain only that one student (subject scores, grades, position, attendance totals, fee balance, remarks) — never a class list — wrong index/DOB pairs get the same generic 404, and requests are rate-limited per IP (`PUBLIC_RATE_LIMIT`, default 30/min). Signed-in users can open `/check` too.
+- **Landing page & public results checker** — visitors who are not signed in get a public marketing page at `/` (`src/pages/Landing.jsx`: features, product-preview mockups, sample testimonials, GH₵100/month pricing with the MoMo details, links to register and log in) and a no-login parent results checker at `/check` (`src/pages/ResultsCheck.jsx`). Schools opt in from Settings → Profile → “Public results checker”; the server exposes `GET /api/public/schools` (opted-in, non-deleted schools) and `POST /api/public/results` (school id + student index number + date of birth + optional term id) in `server/routes/public.js`. Responses contain only that one student (subject scores, grades, position, attendance totals, fee balance, remarks) — never a class list — wrong index/DOB pairs get the same generic 404, and requests are rate-limited per IP (`PUBLIC_RATE_LIMIT`, default 30/min). Signed-in users can open `/check` too. Guardian-verified history, receipts and parent sessions are separate routes in the same module; payment details require the student's explicit parent-history opt-in.
 
 - **Student import** — Students → Import takes an `.xlsx` spreadsheet directly (CSV and pasted rows work too), with a downloadable Excel template (`public/students-import-template.xlsx`) whose columns are Full Name, Index Number, Gender, Date of Birth, Guardian Name, Guardian Phone, Class. Dates and phone numbers are normalized, duplicate names/index numbers are skipped, and missing classes can be created during import.
 - **Reset this device** — Sync & Backup can erase everything stored on a device (records, queued changes, conflict log, saved logins) so old data is never pushed to the database; offered behind a confirmation on the status tab and from the "sign in again to resume syncing" card. The server and other devices are not affected — the device signs in again afterwards and pulls the school's data back down (`resetLocalDevice` in `src/db/repo.js`).
@@ -76,10 +85,11 @@ shared/        constants, password hashing, subscription date helpers
 src/lib/calc/  pure calculations: grading, fees, attendance, timetable, analytics, csv, messages, subscription
 src/db/        Dexie schema, repo helpers, domain operations (ops.js), live queries, school setup helpers
 src/sync/      sync engine, merge (LWW), scope/permissions, encrypted backup crypto, API client
-src/pages/     LoginPage, SetupWizard, Dashboard, Students, Results, Reports, ReportCard, Attendance, Fees,
+src/pages/     LoginPage, ParentPortal, SetupWizard, Dashboard, Students, Results, Reports, ReportCard, Attendance, Fees,
                Messages, Timetable, Analytics, SyncPage, Settings, SuperAdmin, Guide
-src/ui/        app context, UI kit, preferences (theme/language)
-server/        Express API: app.js (routes), auth.js, scope.js, routes/; storage storeSqlite.js (local) / storePg.js (Postgres)
+src/ui/        app context, UI kit, preferences, MFA/notification/security panels
+server/        Express API: app.js (routes), auth.js, parent.js, audit.js, mfa.js, notifications.js, scope.js, routes/;
+               storage storeSqlite.js (local) / storePg.js (Postgres)
 api/           Vercel serverless function: re-exports the same Express app for /api/*
 tests/         vitest suites for the calculations, sync merge/scope, backup, results operations and the API flows
 ```
@@ -98,9 +108,13 @@ tests/         vitest suites for the calculations, sync merge/scope, backup, res
     "Run the write test" link (`?deep=1`) that writes, reads back and deletes a throwaway record.
   - Vercel project env var `SUPERADMIN_PASSWORD` = password for the built-in `superadmin` account
     (created on the first API request; change it after first sign-in).
-  - The tables (`records`, `sessions`, `subscriptions`, `subscription_payments`, `server_meta`) are created
+  - Set `CRON_SECRET` to the same long random bearer secret used by the cron caller, and configure
+    `NOTIFICATION_WEBHOOK_URL` plus the appropriate token (or channel-specific WhatsApp/SMS overrides).
+    `vercel.json` includes the notification queue cron; provider credentials stay in the server environment.
+  - The tables (`records`, `sessions`, `subscriptions`, `subscription_payments`, `server_meta`, `school_backups`, `server_events`) are created
     automatically on the first request and are locked down with row level security (only the API's
-    `postgres` connection can read them).
+    `postgres` connection can read them). Audit events, parent sessions and notification queue events
+    live in server-only storage and are not included in synced school records or school backups.
 - To redeploy: merge to `main` (auto-deploy is off for this project — trigger a deployment from the Vercel
   dashboard/CLI) or run `vercel --prod`.
 - Sync is paged: pulls come back in pages (capped by rows and bytes) and pushes are split into batches, so a
@@ -113,7 +127,7 @@ the same API code runs in both places.
 
 ## Notes / limits
 
-- Parent messages open WhatsApp (`wa.me`) or the phone's SMS app via links — no gateway is bundled.
+- Parent messages can still open WhatsApp (`wa.me`) or the phone's SMS app via links — no gateway is bundled. Automated queueing requires a server-configured provider webhook and `CRON_SECRET`; until then events remain queued or blocked and are never described as delivered.
 - Subscription payment is manual MoMo reconciliation in the Super Admin panel (no payment gateway).
 - Print/PDF uses the browser's print dialog ("Save as PDF").
 - Free-tier Supabase projects pause after a week without activity; open the app (or restore the project in the Supabase dashboard) to wake it.
