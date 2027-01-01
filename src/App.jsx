@@ -4,6 +4,7 @@ import { AppContext, useAppState } from './ui/context.js';
 import Layout, { MorePage } from './layout/Layout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import { Spinner, Toaster } from './ui/kit.jsx';
+import CookieConsent from './ui/CookieConsent.jsx';
 import { useT } from './ui/usePrefs.js';
 
 const Landing = lazy(() => import('./pages/Landing.jsx'));
@@ -61,6 +62,7 @@ function AppRoutes() {
           <Route path="/parent" element={<ParentPortal />} />
           <Route path="/privacy" element={<Legal kind="privacy" />} />
           <Route path="/terms" element={<Legal kind="terms" />} />
+          <Route path="/cookies" element={<Legal kind="cookies" />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
@@ -77,6 +79,7 @@ function AppRoutes() {
           <Route path="/faq" element={<Faq />} />
           <Route path="/check" element={<ResultsCheck />} />
           <Route path="/parent" element={<ParentPortal />} />
+          <Route path="/cookies" element={<Legal kind="cookies" />} />
           <Route element={<Layout />}>
             <Route path="/superadmin" element={<SuperAdmin />} />
             <Route path="*" element={<Navigate to="/superadmin" replace />} />
@@ -94,6 +97,7 @@ function AppRoutes() {
         <Route path="/parent" element={<ParentPortal />} />
         <Route path="/privacy" element={<Legal kind="privacy" />} />
         <Route path="/terms" element={<Legal kind="terms" />} />
+        <Route path="/cookies" element={<Legal kind="cookies" />} />
         <Route element={<Layout />}>
           <Route index element={<Dashboard />} />
           <Route path="/setup" element={<Guard roles={['school_admin', 'headteacher']}><SetupWizard /></Guard>} />
@@ -122,6 +126,7 @@ export default function App() {
   return (
     <AppContext.Provider value={state}>
       <AppRoutes key={key} />
+      <CookieConsent />
       <Toaster />
     </AppContext.Provider>
   );

@@ -59,6 +59,7 @@ describe('public landing + results checker', () => {
     expect(hrefs).toContain('/check');
     expect(hrefs).toContain('/privacy');
     expect(hrefs).toContain('/terms');
+    expect(hrefs).toContain('/cookies');
     expect(document.body.textContent).toMatch(/Watch how it works/);
     r.unmount();
     cleanup();
@@ -78,6 +79,12 @@ describe('public landing + results checker', () => {
     expect(document.body.textContent).toMatch(/GH₵100 per month/);
     expect(document.body.textContent).toMatch(/Your data belongs to you/);
     terms.unmount();
+    cleanup();
+
+    const cookies = render(<MemoryRouter initialEntries={['/cookies']}><App /></MemoryRouter>);
+    await waitFor(() => expect(document.body.textContent).toMatch(/Cookie policy/), { timeout: 8000 });
+    expect(document.body.textContent).toMatch(/metportal_cookie_consent/);
+    cookies.unmount();
     cleanup();
   }, 20000);
 

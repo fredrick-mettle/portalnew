@@ -294,6 +294,7 @@ export default function Landing() {
             <Link to="/login" className="font-medium text-brand-800 hover:underline dark:text-brand-300">Log in</Link>
             <Link to="/privacy" className="font-medium text-brand-800 hover:underline dark:text-brand-300">Privacy</Link>
             <Link to="/terms" className="font-medium text-brand-800 hover:underline dark:text-brand-300">Terms</Link>
+            <Link to="/cookies" className="font-medium text-brand-800 hover:underline dark:text-brand-300">Cookies</Link>
           </div>
         </div>
       </footer>
