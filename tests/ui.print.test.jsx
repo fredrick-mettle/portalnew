@@ -6,8 +6,9 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
 import React from 'react';
 import { ReportCard } from '../src/pages/ReportCard.jsx';
-import { DEFAULT_TEMPLATE } from '../src/pages/Reports.jsx';
+import { DEFAULT_TEMPLATE, PrintPortal } from '../src/pages/Reports.jsx';
 import { DEFAULT_GRADE_SCALE } from '../shared/constants.js';
+import { fitReportCardsToOneSheet, clearReportCardFit, SHEET_HEIGHT_PX } from '../src/lib/printFit.js';
 
 const card = {
   student: { id: 's1', name: 'Kofi Mensah', index_number: 'STU001', gender: 'M', guardian_name: 'Mr. Mensah', guardian_phone: '+233244123456', photo: null },
@@ -50,6 +51,25 @@ describe('single-sheet report card', () => {
     expect(document.body.textContent).toMatch(/Kofi Mensah/);
     expect(document.body.textContent).toMatch(/Ama Owusu/);
     expect(document.body.textContent).toMatch(/TERMINAL REPORT/);
+  });
+
+  it('activates a print-only portal and removes it on unmount', () => {
+    const { container, unmount } = render(<PrintPortal><div>Student report</div></PrintPortal>);
+    expect(container.querySelector('.print-root').textContent).toBe('Student report');
+    expect(document.body.classList.contains('print-portal-active')).toBe(true);
+    unmount();
+    expect(document.body.classList.contains('print-portal-active')).toBe(false);
+  });
+
+  it('scales an overflowing card to one sheet and restores it afterwards', () => {
+    const { container } = render(cardNode());
+    const el = container.querySelector('.report-card');
+    Object.defineProperty(el, 'offsetHeight', { configurable: true, value: 2000 });
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 2000 });
+    expect(fitReportCardsToOneSheet(container)).toBe(1);
+    expect(Number(el.style.transform.slice(6, -1))).toBeCloseTo(SHEET_HEIGHT_PX / 2000, 5);
+    clearReportCardFit(container);
+    expect(el.style.transform).toBe('');
   });
 
   it('fits cards before printing and restores them afterwards', () => {

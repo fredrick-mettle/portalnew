@@ -362,6 +362,17 @@ function PreviewHost({ school, year, term, template, config, data, studentId }) 
   );
 }
 
+export function PrintPortal({ children, className = '' }) {
+  useEffect(() => {
+    // The portal is outside the app root. Hide that root only while printing so
+    // the underlying reports page cannot add extra pages to the printout.
+    document.body.classList.add('print-portal-active');
+    return () => document.body.classList.remove('print-portal-active');
+  }, []);
+
+  return <div className={cx('print-root', className)}>{children}</div>;
+}
+
 function PrintHost({ payload, onClose }) {
   useEffect(() => {
     const after = () => onClose?.();
@@ -370,7 +381,7 @@ function PrintHost({ payload, onClose }) {
   }, [onClose]);
   const { cards, ...rest } = payload;
   return (
-    <div className="print-root fixed inset-0 z-[100] overflow-auto bg-white print:static print:overflow-visible">
+    <PrintPortal className="fixed inset-0 z-[100] overflow-auto bg-white print:static print:overflow-visible">
       <div className="no-print sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-zinc-200 bg-cream-50 px-4 py-3">
         <div>
           <p className="text-sm font-semibold text-zinc-800">Print dialog should open automatically</p>
@@ -384,7 +395,7 @@ function PrintHost({ payload, onClose }) {
       <div className="print-pages">
         {cards.map((card) => <ReportCard key={card.student.id} card={card} {...rest} />)}
       </div>
-    </div>
+    </PrintPortal>
   );
 }
 
@@ -451,7 +462,7 @@ function BroadsheetPrint({ payload, onClose }) {
   const primary = template.colors.primary;
   const showPos = template.showSubjectPositions !== false; // default on
   return (
-    <div className="print-root fixed inset-0 z-[100] overflow-auto bg-white p-4 print:static print:p-0">
+    <PrintPortal className="fixed inset-0 z-[100] overflow-auto bg-white p-4 print:static print:p-0">
       <div className="no-print mb-3 flex justify-end gap-2">
         <button type="button" className="btn-secondary btn-sm" onClick={onClose}>Close</button>
         <button type="button" className="btn-primary btn-sm" onClick={() => window.print()}><Printer className="size-4" />Print</button>
@@ -515,7 +526,7 @@ function BroadsheetPrint({ payload, onClose }) {
         </div>
         <p className="mt-3 text-[10px] text-zinc-500">Printed {new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} · Weights: class {payload.config.weights?.class}% + exam {payload.config.weights?.exam}%</p>
       </div>
-    </div>
+    </PrintPortal>
   );
 }
 
@@ -614,7 +625,7 @@ function AnnualPrint({ payload, onClose }) {
   const { school, template, className, terms, rows } = payload;
   const primary = template.colors.primary;
   return (
-    <div className="print-root fixed inset-0 z-[100] overflow-auto bg-white p-4 print:static print:p-0">
+    <PrintPortal className="fixed inset-0 z-[100] overflow-auto bg-white p-4 print:static print:p-0">
       <div className="no-print mb-3 flex justify-end gap-2">
         <button type="button" className="btn-secondary btn-sm" onClick={onClose}>Close</button>
         <button type="button" className="btn-primary btn-sm" onClick={() => window.print()}><Printer className="size-4" />Print</button>
@@ -652,7 +663,7 @@ function AnnualPrint({ payload, onClose }) {
           <div className="w-48 border-t border-black pt-1 text-center">Headteacher</div>
         </div>
       </div>
-    </div>
+    </PrintPortal>
   );
 }
 
