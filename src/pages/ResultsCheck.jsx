@@ -108,10 +108,10 @@ export default function ResultsCheck() {
   const attPresent = att ? (att.present || 0) + (att.late || 0) : 0;
 
   return (
-    <div className="min-h-dvh bg-cream-100 pb-16 text-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="public-page min-h-dvh bg-cream-100 pb-16 text-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
       <style>{`@media print { body * { visibility: hidden !important; } ${receipts ? '#receipt-sheet' : '#result-sheet'}, ${receipts ? '#receipt-sheet' : '#result-sheet'} * { visibility: visible !important; } ${receipts ? '#receipt-sheet' : '#result-sheet'} { position: absolute; inset: 0; margin: 0 auto; box-shadow: none !important; border: none !important; } .no-print { display: none !important; } }`}</style>
 
-      <header className="no-print mx-auto flex max-w-3xl items-center justify-between px-4 py-4 sm:px-6">
+      <header className="no-print mx-auto flex max-w-3xl flex-col items-start gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <Link to="/" className="flex items-center gap-2.5">
           <span className="flex size-9 items-center justify-center rounded-xl bg-brand-700 text-white dark:bg-brand-500 dark:text-brand-950"><BookOpen className="size-5" /></span>
           <span className="font-display text-lg font-bold text-brand-900 dark:text-brand-100">METPORTAL</span>

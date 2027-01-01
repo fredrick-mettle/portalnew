@@ -157,7 +157,7 @@ function Register({ schoolId, classId, termId, date, locked }) {
                   return (
                     <button key={st} type="button" disabled={locked || busyId === student.id} onClick={() => setStatus(student.id, st)}
                       title={meta.label} aria-label={`${meta.label} – ${student.name}`} aria-pressed={selected}
-                      className={cx('flex size-9 items-center justify-center rounded-xl border text-xs font-bold transition cursor-pointer disabled:opacity-50',
+                      className={cx('attendance-status flex size-9 items-center justify-center rounded-xl border text-xs font-bold transition cursor-pointer disabled:opacity-50',
                         selected ? meta.btn : 'border-cream-300 bg-white text-zinc-400 hover:border-zinc-400 hover:text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:text-zinc-200')}>
                       {busyId === student.id && selected ? <Spinner className="size-3.5" /> : <meta.icon className="size-4" />}
                     </button>

@@ -31,7 +31,7 @@ function navFor(role, can) {
 
 function Logo({ compact = false }) {
   return (
-    <Link to="/" className="flex items-center gap-2.5">
+    <Link to="/" className="flex items-center gap-2.5" aria-label="METPORTAL home">
       <span className="flex size-9 items-center justify-center rounded-xl bg-brand-700 text-white shadow-sm dark:bg-brand-500 dark:text-brand-950">
         <BookOpen className="size-5" />
       </span>
@@ -46,7 +46,7 @@ function SyncBadge() {
   const [open, setOpen] = useState(false);
   if (isDemo) {
     return (
-      <Link to="/sync" className="flex items-center gap-2 rounded-full border border-gold-300 bg-gold-50 px-3 py-1.5 text-xs font-semibold text-gold-900 hover:bg-gold-100 dark:border-gold-500/40 dark:bg-gold-500/10 dark:text-gold-200" title="Demo school — this sample data stays on this device">
+      <Link to="/sync" className="flex items-center gap-2 rounded-full border border-gold-300 bg-gold-50 px-3 py-1.5 text-xs font-semibold text-gold-900 hover:bg-gold-100 dark:border-gold-500/40 dark:bg-gold-500/10 dark:text-gold-200" title="Demo school — this sample data stays on this device" aria-label="Demo school — local only">
         <Sparkles className="size-3.5" /><span className="hidden sm:inline">Demo · local only</span>
       </Link>
     );
@@ -59,7 +59,7 @@ function SyncBadge() {
   else if (syncState.needsSignIn || syncState.failed) { icon = <CloudUpload className="size-4" />; label = 'Sync needs attention'; tone = 'text-red-600 dark:text-red-400'; }
   else if (pending > 0) { icon = <CloudUpload className="size-4" />; label = `${pending} ${t('sync.pending')}`; tone = 'text-gold-700 dark:text-gold-300'; }
   return (
-    <Link to="/sync" className={cx('flex items-center gap-2 rounded-full border border-cream-300 bg-white px-3 py-1.5 text-xs font-semibold shadow-xs hover:bg-cream-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800', tone)} title={label}>
+    <Link to="/sync" className={cx('flex items-center gap-2 rounded-full border border-cream-300 bg-white px-3 py-1.5 text-xs font-semibold shadow-xs hover:bg-cream-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800', tone)} title={label} aria-label={label}>
       {icon}
       <span className="hidden sm:inline">{label}</span>
     </Link>
@@ -77,6 +77,18 @@ export default function Layout() {
   const dark = isDark(prefs.theme);
 
   useEffect(() => { setMobileOpen(false); setLangOpen(false); }, [location.pathname]);
+
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    const onKey = (event) => { if (event.key === 'Escape') setMobileOpen(false); };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [mobileOpen]);
 
   const sub = subscription.state;
   const showReadOnly = !canWrite && role !== 'super_admin';
@@ -135,7 +147,7 @@ export default function Layout() {
       {mobileOpen ? (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-brand-950/50 animate-fade-in" onClick={() => setMobileOpen(false)} />
-          <div className="relative flex h-full w-[280px] max-w-[85vw] flex-col bg-cream-50 px-3.5 py-5 shadow-pop animate-fade-in dark:bg-zinc-900">
+          <div className="mobile-drawer relative flex h-full w-[280px] max-w-[85vw] flex-col overflow-y-auto bg-cream-50 px-3.5 py-5 shadow-pop animate-fade-in dark:bg-zinc-900" role="dialog" aria-modal="true" aria-label="Navigation menu">
             <div className="flex items-center justify-between px-2">
               <Logo />
               <button className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => setMobileOpen(false)} aria-label="Close menu"><X className="size-5" /></button>
@@ -155,10 +167,10 @@ export default function Layout() {
 
       {/* Main column */}
       <div className="lg:pl-[250px]">
-        <header className="sticky top-0 z-20 border-b border-cream-300/80 bg-cream-100/85 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-950/85">
-          <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6">
-            <div className="flex items-center gap-2 lg:hidden">
-              <button type="button" onClick={() => setMobileOpen(true)} className="rounded-lg p-2 text-zinc-600 hover:bg-cream-200 dark:text-zinc-300 dark:hover:bg-zinc-800" aria-label="Open menu">
+        <header className="app-header sticky top-0 z-20 border-b border-cream-300/80 bg-cream-100/85 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-950/85">
+          <div className="app-header-inner mx-auto flex h-14 max-w-6xl items-center justify-between gap-1 px-4 sm:gap-2 sm:px-6">
+            <div className="flex items-center gap-1 sm:gap-2 lg:hidden">
+              <button type="button" onClick={() => setMobileOpen(true)} className="shrink-0 rounded-lg p-2 text-zinc-600 hover:bg-cream-200 dark:text-zinc-300 dark:hover:bg-zinc-800" aria-label="Open menu">
                 <Menu className="size-5" />
               </button>
               <Logo compact />
@@ -166,18 +178,18 @@ export default function Layout() {
             <div className="hidden min-w-0 items-center gap-2 text-sm text-zinc-500 lg:flex dark:text-zinc-400">
               {school ? <><School className="size-4" /><span className="truncate font-medium text-zinc-700 dark:text-zinc-200">{school.name}</span></> : <span className="font-medium text-zinc-700 dark:text-zinc-200">Super Admin</span>}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 sm:gap-2">
               <SyncBadge />
-              <MenuButton label={LANGUAGES.find((l) => l.code === prefs.lang)?.short || 'EN'} icon={Languages} className="btn-secondary btn-sm">
+              <MenuButton label={LANGUAGES.find((l) => l.code === prefs.lang)?.short || 'EN'} icon={Languages} ariaLabel="Language" className="!px-2 max-[359px]:hidden">
                 {(close) => LANGUAGES.map((l) => (
                   <MenuItem key={l.code} onClick={() => { setPrefs({ lang: l.code }); close(); }}>{l.label}{prefs.lang === l.code ? ' ✓' : ''}</MenuItem>
                 ))}
               </MenuButton>
-              <button type="button" className="btn-secondary btn-sm !px-2.5" aria-label="Toggle dark mode" title={t('settings.darkMode')}
+              <button type="button" className="btn-secondary btn-sm shrink-0 !px-2.5" aria-label="Toggle dark mode" title={t('settings.darkMode')}
                 onClick={() => setPrefs({ theme: dark ? 'light' : 'dark' })}>
                 {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
               </button>
-              <MenuButton label={<span className="hidden max-w-28 truncate sm:inline">{user?.name?.split(' ')[0] || 'Account'}</span>} icon={Users} className="btn-secondary btn-sm">
+              <MenuButton label={<span className="hidden max-w-28 truncate sm:inline">{user?.name?.split(' ')[0] || 'Account'}</span>} icon={Users} ariaLabel="Account menu">
                 {(close) => (
                   <>
                     <div className="px-2.5 py-1.5">
@@ -217,14 +229,14 @@ export default function Layout() {
           </div>
         ) : null}
 
-        <main className="mx-auto max-w-6xl px-4 pb-28 pt-5 sm:px-6 lg:pb-12">
+        <main className="app-main mx-auto max-w-6xl px-4 pb-28 pt-5 sm:px-6 lg:pb-12">
           <Outlet />
         </main>
       </div>
 
       {/* Mobile bottom nav */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-cream-300 bg-white/95 backdrop-blur-md lg:hidden dark:border-zinc-800 dark:bg-zinc-900/95" aria-label="Bottom navigation">
-        <div className="mx-auto grid max-w-lg grid-cols-5 px-1 pb-[env(safe-area-inset-bottom)]">
+      <nav className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-30 border-t border-cream-300 bg-white/95 backdrop-blur-md lg:hidden dark:border-zinc-800 dark:bg-zinc-900/95" aria-label="Bottom navigation">
+        <div className="mobile-bottom-nav-inner mx-auto grid max-w-lg grid-cols-5 px-1 pb-[env(safe-area-inset-bottom)]">
           {bottomItems(items).map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end}
               className={({ isActive }) => cx('flex flex-col items-center gap-0.5 px-1 py-2 text-[10.5px] font-medium', isActive ? 'text-brand-700 dark:text-brand-300' : 'text-zinc-500 dark:text-zinc-400')}>
@@ -259,7 +271,7 @@ export function MorePage() {
   const { t } = useT();
   const items = navFor(role, null);
   return (
-    <div className="space-y-4">
+    <div className="more-page space-y-4">
       <div className="card p-5">
         <p className="font-display text-lg font-semibold text-zinc-900 dark:text-white">{school?.name || 'METPORTAL'}</p>
         <p className="text-sm text-zinc-500">{user?.name} · {roleLabel(role)}</p>

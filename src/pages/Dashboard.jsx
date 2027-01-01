@@ -182,7 +182,7 @@ export default function Dashboard() {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
-          <div className="flex items-center justify-between px-5 py-4">
+          <div className="card-header flex flex-wrap items-center justify-between gap-2 px-5 py-4">
             <div>
               <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">This term</h2>
               <p className="text-[13px] text-zinc-500 dark:text-zinc-400">{year?.name} · {currentTerm?.name || 'no term'}</p>
@@ -200,7 +200,7 @@ export default function Dashboard() {
                 ))}
               </div>
             ) : <p className="text-sm text-zinc-500">No terms yet.</p>}
-            <div className="flex items-center justify-between rounded-xl bg-cream-100 px-4 py-3 dark:bg-zinc-800/60">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-cream-100 px-4 py-3 dark:bg-zinc-800/60">
               <div className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-300"><CalendarCheck className="size-4" />Attendance recorded today</div>
               <span className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">{todayTotals.total ? `${todayTotals.present + todayTotals.late} present · ${todayTotals.absent} absent` : 'Not taken yet'}</span>
             </div>
@@ -208,7 +208,7 @@ export default function Dashboard() {
         </Card>
 
         <Card>
-          <div className="flex items-center justify-between px-5 py-4">
+          <div className="card-header flex flex-wrap items-center justify-between gap-2 px-5 py-4">
             <div>
               <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">{t('dashboard.feesCollected')}</h2>
               <p className="text-[13px] text-zinc-500 dark:text-zinc-400">{currentTerm?.name || 'No term'}</p>
@@ -218,7 +218,7 @@ export default function Dashboard() {
           <div className="px-5 pb-5">
             {termFees ? (
               <>
-                <div className="flex items-end justify-between">
+                <div className="flex flex-wrap items-end justify-between gap-2">
                   <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-50 tabular-nums">{formatMoney(termFees.collected)}</p>
                   <p className="text-sm text-zinc-500">of {formatMoney(termFees.expected)}</p>
                 </div>

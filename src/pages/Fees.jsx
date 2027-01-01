@@ -226,7 +226,7 @@ function PaymentModal({ school, user, year, term, row, onClose, onDone }) {
       <form onSubmit={submit} className="space-y-4">
         {error ? <Banner tone="danger">{error}</Banner> : null}
         <div className="rounded-2xl bg-cream-100 p-4 dark:bg-zinc-800/60">
-          <div className="grid grid-cols-3 gap-2 text-center text-sm">
+          <div className="grid grid-cols-1 gap-2 text-center text-sm sm:grid-cols-3">
             <div><p className="text-xs text-zinc-500">Due</p><p className="font-semibold">{formatMoney(row.due)}</p></div>
             <div><p className="text-xs text-zinc-500">Paid</p><p className="font-semibold">{formatMoney(row.paid)}</p></div>
             <div><p className="text-xs text-zinc-500">Balance</p><p className={cx('font-semibold', row.balance > 0 ? 'text-red-600 dark:text-red-400' : 'text-brand-700 dark:text-brand-300')}>{row.balance >= 0 ? formatMoney(row.balance) : `${formatMoney(-row.balance)} credit`}</p></div>
@@ -321,7 +321,7 @@ function HistoryModal({ row, school, term, onClose, onPay, onReceipt, canWrite }
         <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
         {canWrite ? <button type="button" className="btn-primary" onClick={onPay}><Plus className="size-4" />Record payment</button> : null}
       </>}>
-      <div className="mb-4 grid grid-cols-3 gap-2 text-center text-sm">
+      <div className="mb-4 grid grid-cols-1 gap-2 text-center text-sm sm:grid-cols-3">
         <div className="rounded-xl bg-cream-100 p-2.5 dark:bg-zinc-800"><p className="text-xs text-zinc-500">Due</p><p className="font-semibold">{formatMoney(row.due)}</p></div>
         <div className="rounded-xl bg-cream-100 p-2.5 dark:bg-zinc-800"><p className="text-xs text-zinc-500">Paid</p><p className="font-semibold">{formatMoney(row.paid)}</p></div>
         <div className="rounded-xl bg-cream-100 p-2.5 dark:bg-zinc-800"><p className="text-xs text-zinc-500">Balance</p><p className="font-semibold">{formatMoney(row.balance)}</p></div>
@@ -443,9 +443,9 @@ function StructuresTab({ schoolId, year, term, classes, canWrite }) {
         </div>
         <form onSubmit={save} className="space-y-2.5">
           {items.map((item, i) => (
-            <div key={i} className="flex gap-2">
+            <div key={i} className="fee-item-row flex gap-2">
               <Input value={item.name} onChange={(e) => setItems((cur) => cur.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} placeholder="Item name (e.g. Tuition)" disabled={!canWrite} aria-label={`Fee item ${i + 1} name`} />
-              <div className="relative w-36 shrink-0">
+              <div className="fee-item-amount relative w-36 shrink-0">
                 <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-zinc-400">GH₵</span>
                 <Input inputMode="decimal" value={item.amount} onChange={(e) => setItems((cur) => cur.map((x, j) => j === i ? { ...x, amount: e.target.value } : x))} placeholder="0.00" className="pl-10 text-right tabular-nums" disabled={!canWrite} aria-label={`Fee item ${i + 1} amount`} />
               </div>

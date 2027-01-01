@@ -68,13 +68,13 @@ export default function Landing() {
   }
 
   return (
-    <div className="relative isolate min-h-dvh bg-cream-100 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
+    <div className="public-page relative isolate min-h-dvh bg-cream-100 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden print:hidden">
         <img src="/images/homepage-backdrop.jpg" alt="" className="h-full w-full object-cover opacity-35 dark:opacity-15" />
         <div className="absolute inset-0 bg-gradient-to-b from-brand-50/65 via-cream-100/75 to-cream-100 dark:from-slate-950/70 dark:via-slate-950/85 dark:to-slate-950" />
       </div>
       {/* Top bar */}
-      <header className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4 sm:px-6">
+      <header className="mx-auto flex max-w-5xl flex-col items-start gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <div className="flex items-center gap-2.5">
           <span className="flex size-10 items-center justify-center rounded-xl bg-brand-700 text-white dark:bg-brand-400 dark:text-brand-950">
             <BookOpen className="size-5" />
@@ -84,7 +84,7 @@ export default function Landing() {
             <p className="text-[11px] leading-tight text-slate-500 dark:text-slate-400">Results &amp; report cards</p>
           </div>
         </div>
-        <nav className="flex flex-wrap items-center justify-end gap-2">
+        <nav className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
           <Link to="/faq" className="btn btn-sm text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-slate-800">FAQ</Link>
           <Link to="/check" className="btn btn-sm text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-slate-800">Check results</Link>
           <Link to="/login" className="btn btn-sm bg-brand-700 text-white shadow-sm hover:bg-brand-800 dark:bg-brand-400 dark:text-brand-950 dark:hover:bg-brand-300"><LogIn className="size-4" />Log in</Link>
@@ -300,9 +300,9 @@ export default function Landing() {
 
       {/* Walkthrough video modal */}
       {showVideo ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" role="dialog" aria-label="METPORTAL walkthrough video" onClick={() => setShowVideo(false)}>
-          <div className="w-full max-w-3xl" onClick={(e) => e.stopPropagation()}>
-            <div className="mb-2 flex items-center justify-between text-white">
+        <div className="public-video-modal fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-4" role="dialog" aria-label="METPORTAL walkthrough video" onClick={() => setShowVideo(false)}>
+          <div className="w-full min-w-0 max-w-3xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-white">
               <p className="font-display text-sm font-bold">How METPORTAL works — 2 min 30 s</p>
               <button type="button" onClick={() => setShowVideo(false)} aria-label="Close video" className="cursor-pointer rounded-full p-1.5 hover:bg-white/20"><X className="size-5" /></button>
             </div>
