@@ -6,6 +6,7 @@ import { syncRouter } from './routes/sync.js';
 import { publicRouter } from './routes/public.js';
 import { subscriptionRouter, adminRouter } from './routes/subscription.js';
 import { cronRouter, backupsRouter } from './routes/backups.js';
+import { securityRouter, notificationCronRouter } from './routes/security.js';
 import { attachUser } from './middleware.js';
 import { getStore } from './db.js';
 
@@ -73,8 +74,10 @@ export function createApiApp() {
   app.use('/api/public', publicRouter);
   // Vercel cron jobs authenticate with CRON_SECRET themselves, not a user session.
   app.use('/api/cron', cronRouter);
+  app.use('/api/cron', notificationCronRouter);
 
   app.use('/api', attachUser);
+  app.use('/api', securityRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/subscription', subscriptionRouter);
   app.use('/api/admin', adminRouter);

@@ -1,11 +1,12 @@
 // Public results checker for parents — no account needed. Pick the school, enter the
 // student's index number and date of birth, and see the term's result sheet. Schools opt in
 // from Settings → "Public results checker"; the data comes from /api/public/*.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, SearchCheck, Printer, AlertCircle, ChevronLeft, School as SchoolIcon } from 'lucide-react';
+import { BookOpen, SearchCheck, Printer, AlertCircle, ChevronLeft, School as SchoolIcon, History, Receipt, ShieldCheck } from 'lucide-react';
 import { api } from '../sync/api.js';
 import { formatMoney } from '../lib/calc/fees.js';
+import { PAYMENT_METHOD_LABELS } from '../../shared/constants.js';
 
 function ord(n) {
   if (n == null) return '—';
@@ -19,6 +20,11 @@ export default function ResultsCheck() {
   const [schoolId, setSchoolId] = useState('');
   const [indexNumber, setIndexNumber] = useState('');
   const [dob, setDob] = useState('');
+  const [guardianPhone, setGuardianPhone] = useState('');
+  const [history, setHistory] = useState(null);
+  const [receipts, setReceipts] = useState(null);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [receiptBusy, setReceiptBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [termBusy, setTermBusy] = useState(false);
   const [error, setError] = useState('');
@@ -40,22 +46,56 @@ export default function ResultsCheck() {
   async function check(e) {
     e.preventDefault();
     if (!schoolId || !indexNumber.trim() || !dob) { setError('Choose the school and enter the index number and date of birth.'); return; }
-    setBusy(true); setError(''); setData(null);
+    setBusy(true); setError(''); setData(null); setHistory(null); setReceipts(null);
     try {
-      const res = await api('/public/results', { method: 'POST', body: { school_id: schoolId, index_number: indexNumber.trim(), date_of_birth: dob } });
+      const res = await api('/public/results', {
+        method: 'POST',
+        body: { school_id: schoolId, index_number: indexNumber.trim(), date_of_birth: dob, ...(guardianPhone.trim() ? { guardian_phone: guardianPhone.trim() } : {}) },
+      });
       setData(res);
     } catch (err) {
       setError(err?.message || 'No result found. Check the details and try again.');
     } finally { setBusy(false); }
   }
 
-  async function loadTerm(termId) {
-    if (!data) return;
+  async function verifyGuardian(e, action = 'history') {
+    e.preventDefault();
+    if (!schoolId || !indexNumber.trim() || !dob || !guardianPhone.trim()) {
+      setError('Enter the index number, date of birth and registered guardian phone number.');
+      return;
+    }
+    if (action === 'receipts') setReceiptBusy(true); else setHistoryBusy(true);
+    setError('');
+    try {
+      const credentials = { school_id: schoolId, index_number: indexNumber.trim(), date_of_birth: dob, guardian_phone: guardianPhone.trim() };
+      if (action === 'receipts') {
+        const res = await api('/public/parent/receipts', { method: 'POST', body: credentials });
+        setReceipts(res);
+        setHistory(null);
+      } else {
+        const res = await api('/public/parent/history', { method: 'POST', body: credentials });
+        setHistory(res);
+        setReceipts(null);
+        if (res?.history?.length && !data) {
+          const first = res.history.find((item) => item.has_result);
+          if (first) await loadTerm(first.term_id, credentials);
+        }
+      }
+    } catch (err) {
+      setError(err?.message || 'Could not verify parent access. Check the details and try again.');
+    } finally { setHistoryBusy(false); setReceiptBusy(false); }
+  }
+
+  async function loadTerm(termId, credentials = null) {
+    if (!data && !credentials) return;
     setTermBusy(true); setError('');
     try {
       const res = await api('/public/results', {
         method: 'POST',
-        body: { school_id: schoolId, index_number: indexNumber.trim(), date_of_birth: dob, term_id: termId },
+        body: {
+          school_id: schoolId, index_number: indexNumber.trim(), date_of_birth: dob, term_id: termId,
+          ...(credentials?.guardian_phone || guardianPhone.trim() ? { guardian_phone: credentials?.guardian_phone || guardianPhone.trim() } : {}),
+        },
       });
       setData(res);
     } catch (err) {
@@ -63,14 +103,13 @@ export default function ResultsCheck() {
     } finally { setTermBusy(false); }
   }
 
-  const school = useMemo(() => (schools || []).find((s) => s.id === schoolId) || null, [schools, schoolId]);
   const result = data?.result || null;
   const att = data?.attendance || null;
   const attPresent = att ? (att.present || 0) + (att.late || 0) : 0;
 
   return (
     <div className="min-h-dvh bg-cream-100 pb-16 text-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
-      <style>{`@media print { body * { visibility: hidden !important; } #result-sheet, #result-sheet * { visibility: visible !important; } #result-sheet { position: absolute; inset: 0; margin: 0 auto; box-shadow: none !important; border: none !important; } .no-print { display: none !important; } }`}</style>
+      <style>{`@media print { body * { visibility: hidden !important; } ${receipts ? '#receipt-sheet' : '#result-sheet'}, ${receipts ? '#receipt-sheet' : '#result-sheet'} * { visibility: visible !important; } ${receipts ? '#receipt-sheet' : '#result-sheet'} { position: absolute; inset: 0; margin: 0 auto; box-shadow: none !important; border: none !important; } .no-print { display: none !important; } }`}</style>
 
       <header className="no-print mx-auto flex max-w-3xl items-center justify-between px-4 py-4 sm:px-6">
         <Link to="/" className="flex items-center gap-2.5">
@@ -120,9 +159,20 @@ export default function ResultsCheck() {
                 <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} required
                   className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm dark:border-zinc-700 dark:bg-zinc-900" />
               </label>
-              <div className="sm:col-span-3">
-                <button type="submit" className="btn-primary w-full sm:w-auto" disabled={busy}>
+              <label className="block sm:col-span-3">
+                <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-zinc-500">Registered guardian phone <span className="font-normal normal-case">(optional for current result; required for history &amp; receipts)</span></span>
+                <input type="tel" value={guardianPhone} onChange={(e) => setGuardianPhone(e.target.value)} placeholder="e.g. 0244 123 456"
+                  className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm dark:border-zinc-700 dark:bg-zinc-900" />
+              </label>
+              <div className="flex flex-col gap-2 sm:col-span-3 sm:flex-row">
+                <button type="submit" className="btn-primary" disabled={busy}>
                   <SearchCheck className="size-4" />{busy ? 'Checking…' : 'Check result'}
+                </button>
+                <button type="button" className="btn-secondary" onClick={(e) => verifyGuardian(e, 'history')} disabled={historyBusy}>
+                  <History className="size-4" />{historyBusy ? 'Verifying…' : 'View parent history'}
+                </button>
+                <button type="button" className="btn-secondary" onClick={(e) => verifyGuardian(e, 'receipts')} disabled={receiptBusy}>
+                  <Receipt className="size-4" />{receiptBusy ? 'Verifying…' : 'Fee receipts'}
                 </button>
               </div>
             </div>
@@ -133,6 +183,66 @@ export default function ResultsCheck() {
             </p>
           ) : null}
         </form>
+
+        {history ? (
+          <section className="no-print card mb-6 p-5" aria-label="Parent result history">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 font-display text-xl font-bold text-brand-900 dark:text-brand-100"><History className="size-5" />Parent result history</h2>
+                <p className="mt-1 text-sm text-zinc-500">Guardian verified. Select any saved term below.</p>
+              </div>
+              <span className="inline-flex items-center gap-1 text-xs text-brand-700 dark:text-brand-300"><ShieldCheck className="size-4" />Opted in</span>
+            </div>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              {(history.history || []).map((item) => (
+                <button key={item.term_id} type="button" disabled={!item.has_result || termBusy} onClick={() => loadTerm(item.term_id)}
+                  className="rounded-xl border border-cream-300 p-3 text-left transition hover:border-brand-400 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700">
+                  <span className="block text-sm font-semibold">{item.term_name} · {item.year_name || 'Year not set'}</span>
+                  <span className="mt-1 block text-xs text-zinc-500">{item.has_result ? (item.average != null ? `Average ${item.average.toFixed(1)} · Position ${item.position || '—'}` : 'Result available') : 'No scores published yet'}</span>
+                </button>
+              ))}
+            </div>
+            {(!history.history || history.history.length === 0) ? <p className="mt-4 text-sm text-zinc-500">No terms are enrolled for this student yet.</p> : null}
+            {(history.receipts || []).length ? (
+              <div className="mt-5 border-t border-cream-300 pt-4 dark:border-zinc-700">
+                <h3 className="flex items-center gap-2 text-sm font-semibold"><Receipt className="size-4" />Available fee receipts</h3>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {history.receipts.map((receipt) => <button key={receipt.id} type="button" className="btn-ghost btn-sm" onClick={() => { setReceipts({ school: history.school, student: history.student, receipts: [receipt] }); }}>{receipt.term_name} · {formatMoney(receipt.total_paid)}</button>)}
+                </div>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        {receipts ? (
+          <section id="receipt-sheet" className="card mb-6 overflow-hidden p-0" aria-label="Guardian fee receipts">
+            <div className="border-b border-cream-300 p-5 dark:border-zinc-700">
+              <h2 className="flex items-center gap-2 font-display text-xl font-bold text-brand-900 dark:text-brand-100"><Receipt className="size-5" />Fee receipts</h2>
+              <p className="mt-1 text-sm text-zinc-500">{receipts.student?.name} · {receipts.school?.name}</p>
+            </div>
+            <div className="divide-y divide-cream-300 dark:divide-zinc-700">
+              {(receipts.receipts || []).map((receipt) => (
+                <article key={receipt.id} className="p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div><h3 className="font-semibold">{receipt.term_name} · {receipt.year_name || 'Year not set'}</h3><p className="mt-1 text-xs text-zinc-500">Receipt {receipt.id.slice(0, 8)}</p></div>
+                    <span className="text-sm font-bold text-brand-800 dark:text-brand-200">{formatMoney(receipt.balance)} balance</span>
+                  </div>
+                  <div className="mt-4 overflow-x-auto">
+                    <table className="w-full text-sm"><thead><tr className="text-left text-xs text-zinc-500"><th className="py-2">Date</th><th>Receipt</th><th>Method</th><th className="text-right">Amount</th></tr></thead>
+                      <tbody className="divide-y divide-cream-200 dark:divide-zinc-800">
+                        {(receipt.payments || []).map((payment) => <tr key={payment.id}><td className="py-2">{payment.payment_date || '—'}</td><td className="py-2 font-mono text-xs">{payment.id.slice(0, 8)}</td><td className="py-2">{PAYMENT_METHOD_LABELS[payment.method] || payment.method || '—'}</td><td className="py-2 text-right font-semibold">{formatMoney(payment.amount)}</td></tr>)}
+                      </tbody></table>
+                  </div>
+                  <p className="mt-3 text-right text-sm"><span className="text-zinc-500">Total paid: </span><strong>{formatMoney(receipt.total_paid)}</strong></p>
+                </article>
+              ))}
+            </div>
+            <div className="no-print flex flex-wrap justify-end gap-2 border-t border-cream-300 p-4 dark:border-zinc-700">
+              <button type="button" className="btn-secondary" onClick={() => window.print()}><Printer className="size-4" />Print receipts / save PDF</button>
+              <button type="button" className="btn-ghost" onClick={() => setReceipts(null)}>Close</button>
+            </div>
+          </section>
+        ) : null}
 
         {/* Result sheet */}
         {data ? (
@@ -251,7 +361,7 @@ export default function ResultsCheck() {
         {data ? (
           <div className="no-print mt-4 flex flex-wrap justify-center gap-3">
             <button type="button" className="btn-secondary" onClick={() => window.print()}><Printer className="size-4" />Print / save as PDF</button>
-            <button type="button" className="btn-ghost" onClick={() => { setData(null); setError(''); }}><ChevronLeft className="size-4" />Check another student</button>
+            <button type="button" className="btn-ghost" onClick={() => { setData(null); setHistory(null); setReceipts(null); setError(''); }}><ChevronLeft className="size-4" />Check another student</button>
           </div>
         ) : null}
 

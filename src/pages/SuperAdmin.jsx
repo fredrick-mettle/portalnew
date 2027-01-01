@@ -13,11 +13,13 @@ import { useApp } from '../ui/context.js';
 import { hashPassword, publicUser } from '../../shared/password.js';
 import { formatMoney, parseMoneyToPesewas } from '../lib/calc/fees.js';
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, SUBSCRIPTION_FEE_PESEWAS } from '../../shared/constants.js';
+import MfaSettingsCard from '../ui/MfaSettingsCard.jsx';
+import SecurityCenter from '../ui/SecurityCenter.jsx';
 
 const DAY = 86400000;
 
 export default function SuperAdmin() {
-  const { user } = useApp();
+  const { user, refreshSessionFromServer } = useApp();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -114,6 +116,8 @@ export default function SuperAdmin() {
       </div>
 
       <SuperAdminPasswordCard user={user} />
+      <MfaSettingsCard user={user} onChanged={refreshSessionFromServer} />
+      <SecurityCenter platform />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <Field label="Search schools" className="flex-1"><Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, phone or email" /></Field>

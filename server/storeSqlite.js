@@ -50,7 +50,35 @@ CREATE TABLE IF NOT EXISTS school_backups (
   data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_backups_school ON school_backups(school_id, created_at);
+CREATE TABLE IF NOT EXISTS server_events (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  school_id TEXT,
+  status TEXT,
+  data TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_server_events_query ON server_events(kind, school_id, created_at);
 `;
+
+function eventData(event) {
+  const { id, kind, school_id, status, created_at, updated_at, ...data } = event;
+  return data;
+}
+
+function eventFromRow(row) {
+  if (!row) return null;
+  return {
+    ...JSON.parse(row.data),
+    id: row.id,
+    kind: row.kind,
+    school_id: row.school_id,
+    status: row.status,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
 
 export function createSqliteStore({ file }) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -246,6 +274,49 @@ export function createSqliteStore({ file }) {
         const extra = rows.slice(Math.max(0, keep));
         for (const r of extra) db.prepare('DELETE FROM school_backups WHERE id = ?').run(r.id);
         return extra.length;
+      });
+    },
+
+    // ---- server-only audit + notification events (never synced or included in backups) ----
+    /** Insert once. Returns false for a duplicate id, which makes event dedupe safe across workers. */
+    insertServerEvent(event) {
+      return run(() => {
+        const ts = event.created_at || new Date().toISOString();
+        const result = db.prepare(`
+          INSERT INTO server_events (id, kind, school_id, status, data, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO NOTHING
+        `).run(
+          event.id, event.kind, event.school_id ?? null, event.status ?? null,
+          JSON.stringify(eventData(event)), ts, event.updated_at || ts,
+        );
+        return result.changes > 0;
+      });
+    },
+    getServerEvent(id) {
+      return run(() => eventFromRow(db.prepare('SELECT * FROM server_events WHERE id = ?').get(id)));
+    },
+    listServerEvents({ kind = null, schoolId = null, status = null, limit = 100 } = {}) {
+      return run(() => {
+        const where = [];
+        const params = [];
+        if (kind) { where.push('kind = ?'); params.push(kind); }
+        if (schoolId) { where.push('school_id = ?'); params.push(schoolId); }
+        if (status) { where.push('status = ?'); params.push(status); }
+        const sql = `SELECT * FROM server_events${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC LIMIT ?`;
+        params.push(Math.max(1, Math.min(500, Number(limit) || 100)));
+        return db.prepare(sql).all(...params).map(eventFromRow);
+      });
+    },
+    updateServerEvent(id, patch) {
+      return run(() => {
+        const row = db.prepare('SELECT * FROM server_events WHERE id = ?').get(id);
+        if (!row) return null;
+        const current = eventFromRow(row);
+        const updated = { ...current, ...patch, id, kind: current.kind, school_id: current.school_id, updated_at: new Date().toISOString() };
+        db.prepare(`UPDATE server_events SET status = ?, data = ?, updated_at = ? WHERE id = ?`)
+          .run(updated.status ?? null, JSON.stringify(eventData(updated)), updated.updated_at, id);
+        return eventFromRow(db.prepare('SELECT * FROM server_events WHERE id = ?').get(id));
       });
     },
 

@@ -1,24 +1,30 @@
-// Public, no-login endpoints that power the parent results checker.
-// A school opts in from Settings → "Public results checker". Parents then pick the school,
-// enter the student's index number and date of birth, and see that term's report card data.
-// Only schools that opted in are listed or served, and a wrong date of birth gets a generic
-// "no match" answer, so the endpoint cannot be used to fish for student names.
+// Public results checker plus guardian-only history, receipts and parent portal sessions.
+// The original checker remains index-number + date-of-birth based. Older terms and payment
+// details additionally require the student's explicit parent-history opt-in and matching
+// guardian phone (or a short-lived server-side parent session).
 import { Router } from 'express';
 import { listRecords } from '../db.js';
 import { wrap } from '../middleware.js';
 import { classBroadsheet, isValidWeights } from '../../src/lib/calc/grading.js';
 import { attendanceTotals } from '../../src/lib/calc/attendance.js';
 import { structureTotal } from '../../src/lib/calc/fees.js';
+import { normalizePhone } from '../../src/lib/calc/csv.js';
 import { DEFAULT_SCORE_WEIGHTS, DEFAULT_GRADE_SCALE } from '../../shared/constants.js';
+import { parentHistoryConsent } from '../notifications.js';
+import {
+  createParentSession, destroyParentSession, findParentStudent, resolveParentIdentity, samePhone,
+} from '../parent.js';
+import { recordAudit } from '../audit.js';
 
 export const publicRouter = Router();
 
-const live = (r) => r && !r.deleted_at;
-
-// Small in-memory rate limit (per serverless instance): slows down index-number guessing.
+const live = (row) => row && !row.deleted_at;
 const WINDOW_MS = 60_000;
 const LIMIT = Math.max(1, Number(process.env.PUBLIC_RATE_LIMIT) || 30);
 const hits = new Map();
+const NO_MATCH = 'No student matches that index number and date of birth. Check the details and try again.';
+const PARENT_NO_MATCH = 'Parent history could not be verified. Check the guardian phone and try again, or contact the school.';
+
 function rateLimited(req) {
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '?').split(',')[0].trim();
   const now = Date.now();
@@ -32,169 +38,357 @@ function rateLimited(req) {
   return entry.count > LIMIT;
 }
 
-const NO_MATCH = 'No student matches that index number and date of birth. Check the details and try again.';
+function bearerToken(req) {
+  const match = String(req.headers.authorization || '').match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : '';
+}
 
-/** School ids that switched the public results checker on. */
 async function enabledSchoolIds() {
   const settings = await listRecords('settings');
   return new Set(
     settings
-      .filter((s) => live(s) && s.key === 'results_checker' && s.value?.enabled === true && s.school_id)
-      .map((s) => s.school_id),
+      .filter((row) => live(row) && row.key === 'results_checker' && row.value?.enabled === true && row.school_id)
+      .map((row) => row.school_id),
   );
 }
 
-/** Grading weights + scale for a school (falls back to the Ghanaian defaults). */
-async function gradingConfig(schoolId) {
-  const settings = (await listRecords('settings', { schoolId })).filter(live);
-  const weights = settings.find((s) => s.key === 'weights')?.value;
-  const scale = settings.find((s) => s.key === 'grade_scale')?.value;
+function gradingConfig(settingsRows) {
+  const settings = settingsRows.filter(live);
+  const weights = settings.find((row) => row.key === 'weights')?.value;
+  const scale = settings.find((row) => row.key === 'grade_scale')?.value;
   return {
     weights: isValidWeights(weights) ? weights : { ...DEFAULT_SCORE_WEIGHTS },
     scale: Array.isArray(scale) && scale.length ? scale : DEFAULT_GRADE_SCALE,
   };
 }
 
-// Schools that let parents check results (names only — no logos or contact details here).
-publicRouter.get('/schools', wrap(async (req, res) => {
+async function loadSchoolRecords(schoolId) {
+  const tables = [
+    'students', 'enrollments', 'classes', 'academicYears', 'terms', 'scoreEntries',
+    'classSubjects', 'subjects', 'attendance', 'feeStructures', 'payments',
+    'reportComments', 'settings',
+  ];
+  const values = await Promise.all(tables.map((table) => listRecords(table, { schoolId })));
+  return Object.fromEntries(tables.map((table, index) => [table, values[index].filter(live)]));
+}
+
+function publicSchool(school) {
+  return {
+    id: school.id, name: school.name || '', motto: school.motto || '', address: school.address || '',
+    phone: school.phone || '', email: school.email || '', headteacher_name: school.headteacher_name || '', logo: school.logo || null,
+  };
+}
+
+function publicStudent(student) {
+  return {
+    id: student.id, name: student.name || '', index_number: student.index_number || '',
+    gender: student.gender || '',
+  };
+}
+
+function parentStudent(student) {
+  return { ...publicStudent(student), guardian_name: student.guardian_name || '' };
+}
+
+function termLabel(term) { return term?.name || `Term ${term?.number || ''}`; }
+function yearLabel(year) { return year?.name || ''; }
+
+function compareTermsAscending(a, b) {
+  const yearOrder = String(yearLabel(a.year) || '').localeCompare(String(yearLabel(b.year) || ''));
+  if (yearOrder) return yearOrder;
+  return Number(a.number || 0) - Number(b.number || 0) || String(a.id).localeCompare(String(b.id));
+}
+
+function compareTermsForDefault(a, b, currentYearId) {
+  const aCurrent = a.year_id === currentYearId ? 1 : 0;
+  const bCurrent = b.year_id === currentYearId ? 1 : 0;
+  if (aCurrent !== bCurrent) return bCurrent - aCurrent;
+  const yearOrder = String(yearLabel(b.year) || '').localeCompare(String(yearLabel(a.year) || ''));
+  if (yearOrder) return yearOrder;
+  return Number(b.number || 0) - Number(a.number || 0) || String(b.id).localeCompare(String(a.id));
+}
+
+/** Build one student's result without ever returning another student's record. */
+export async function buildPublicResult({ schoolId, indexNumber, dobInput, termId = '', guardianPhone = '' }) {
   const ids = await enabledSchoolIds();
-  const schools = (await listRecords('schools'))
-    .filter((s) => live(s) && ids.has(s.id))
-    .map((s) => ({ id: s.id, name: s.name || '', motto: s.motto || '' }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  res.json({ schools });
-}));
+  if (!ids.has(schoolId)) return { status: 404, error: 'Results checking is not available for this school.' };
+  const school = (await listRecords('schools')).find((row) => row.id === schoolId && live(row));
+  if (!school) return { status: 404, error: 'Results checking is not available for this school.' };
 
-// One student's published result for a term (POST so the details never sit in a URL).
-publicRouter.post('/results', wrap(async (req, res) => {
-  if (rateLimited(req)) return res.status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
-
-  const schoolId = String(req.body?.school_id || '').trim();
-  const indexNumber = String(req.body?.index_number || '').trim();
-  const dobInput = String(req.body?.date_of_birth || '').trim().slice(0, 10);
-  const termId = String(req.body?.term_id || '').trim();
-  if (!schoolId || !indexNumber || !dobInput) {
-    return res.status(400).json({ error: 'Choose the school and enter the index number and date of birth.' });
-  }
-
-  const ids = await enabledSchoolIds();
-  if (!ids.has(schoolId)) return res.status(404).json({ error: 'Results checking is not available for this school.' });
-
-  const school = (await listRecords('schools')).find((s) => s.id === schoolId && live(s));
-  if (!school) return res.status(404).json({ error: 'Results checking is not available for this school.' });
-
-  // Find the student: index number within the school, then the date of birth must match
-  // (when the school stored one for the student).
-  const students = (await listRecords('students', { schoolId })).filter(live);
-  const student = students.find((s) => String(s.index_number || '').trim().toLowerCase() === indexNumber.toLowerCase());
-  if (!student) return res.status(404).json({ error: NO_MATCH });
+  const records = await loadSchoolRecords(schoolId);
+  const student = records.students.find((row) => String(row.index_number || '').trim().toLowerCase() === String(indexNumber || '').trim().toLowerCase());
+  if (!student) return { status: 404, error: NO_MATCH };
   const storedDob = String(student.date_of_birth || '').slice(0, 10);
-  if (storedDob && storedDob !== dobInput) return res.status(404).json({ error: NO_MATCH });
+  const suppliedDob = String(dobInput || '').slice(0, 10);
+  // Preserve the original checker's behavior for students without a stored DOB.
+  if (storedDob && storedDob !== suppliedDob) return { status: 404, error: NO_MATCH };
 
-  // Class + year through the live enrollment (current year preferred).
-  const [enrollments, classes, years, termsAll] = await Promise.all([
-    listRecords('enrollments', { schoolId }),
-    listRecords('classes', { schoolId }),
-    listRecords('academicYears', { schoolId }),
-    listRecords('terms', { schoolId }),
-  ]);
-  const yearById = new Map(years.filter(live).map((y) => [y.id, y]));
-  const classById = new Map(classes.filter(live).map((c) => [c.id, c]));
-  const mine = enrollments.filter((e) => live(e) && e.student_id === student.id && classById.has(e.class_id));
-  const enrollment = mine.find((e) => yearById.get(classById.get(e.class_id)?.year_id)?.is_current) || mine[mine.length - 1];
-  const klass = enrollment ? classById.get(enrollment.class_id) : null;
-  if (!klass) return res.status(404).json({ error: 'This student has no class enrolled yet. Contact the school.' });
-  const year = yearById.get(klass.year_id) || null;
+  const yearById = new Map(records.academicYears.map((year) => [year.id, year]));
+  const classById = new Map(records.classes.map((klass) => [klass.id, klass]));
+  const currentYear = records.academicYears.find((year) => year.is_current) || null;
+  const mine = records.enrollments.filter((enrollment) => enrollment.student_id === student.id && classById.has(enrollment.class_id));
+  const allTerms = records.terms.map((term) => ({ ...term, year: yearById.get(term.year_id) || null }));
+  const studentScores = records.scoreEntries.filter((score) => score.student_id === student.id);
+  const studentPaymentTermIds = new Set(records.payments.filter((payment) => payment.student_id === student.id).map((payment) => payment.term_id).filter(Boolean));
+  const enrolledYearIds = new Set(mine.map((enrollment) => classById.get(enrollment.class_id)?.year_id).filter(Boolean));
+  const historyTerms = allTerms.filter((term) => enrolledYearIds.has(term.year_id)
+    || studentScores.some((score) => score.term_id === term.id) || studentPaymentTermIds.has(term.id));
+  const historyAllowed = Boolean(
+    guardianPhone && storedDob && storedDob === suppliedDob && parentHistoryConsent(student)
+    && samePhone(student.guardian_phone, guardianPhone),
+  );
 
-  const terms = termsAll.filter((t) => live(t) && t.year_id === klass.year_id).sort((a, b) => Number(a.number || 0) - Number(b.number || 0));
-  const allScores = (await listRecords('scoreEntries', { schoolId })).filter(live);
-  const classScores = allScores.filter((s) => s.class_id === klass.id);
-  const studentScores = classScores.filter((s) => s.student_id === student.id);
+  const currentEnrollment = [...mine].sort((a, b) => {
+    const aCurrent = classById.get(a.class_id)?.year_id === currentYear?.id ? 1 : 0;
+    const bCurrent = classById.get(b.class_id)?.year_id === currentYear?.id ? 1 : 0;
+    return bCurrent - aCurrent || String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
+  })[0] || null;
+  const fallbackYearId = currentEnrollment
+    ? classById.get(currentEnrollment.class_id)?.year_id
+    : (currentYear?.id || null);
+  // Without guardian verification the original checker only exposes the current enrollment's
+  // year. A verified parent can explicitly select any term belonging to this student.
+  const visibleTerms = historyAllowed
+    ? historyTerms
+    : allTerms.filter((term) => term.year_id === fallbackYearId);
+  if (termId && !visibleTerms.some((term) => term.id === termId)) return { status: 404, error: NO_MATCH };
 
-  const termsOut = terms.map((t) => ({
-    id: t.id, name: t.name || `Term ${t.number || ''}`, number: t.number || null,
-    has_scores: studentScores.some((s) => s.term_id === t.id),
-  }));
-  const chosen = (termId && terms.find((t) => t.id === termId))
-    || [...terms].reverse().find((t) => studentScores.some((s) => s.term_id === t.id))
-    || terms[0]
+  const termWithEnrollment = (term) => mine.some((enrollment) => classById.get(enrollment.class_id)?.year_id === term.year_id);
+  const candidates = visibleTerms.filter((term) => termWithEnrollment(term) || term.year_id === currentYear?.id
+    || studentScores.some((score) => score.term_id === term.id));
+  const ranked = (list) => [...list].sort((a, b) => compareTermsForDefault(a, b, currentYear?.id));
+  const orderedCandidates = historyAllowed ? ranked(candidates) : [...candidates].sort(compareTermsAscending);
+  const scoredTerms = (historyAllowed ? ranked(candidates) : [...orderedCandidates].reverse())
+    .filter((term) => studentScores.some((score) => score.term_id === term.id));
+  const chosen = (termId && visibleTerms.find((term) => term.id === termId))
+    || scoredTerms[0]
+    || orderedCandidates[0]
+    || (historyAllowed ? ranked(visibleTerms)[0] : [...visibleTerms].sort(compareTermsAscending)[0])
     || null;
-  if (!chosen) return res.status(404).json({ error: 'The school has not set up terms yet.' });
+  if (!chosen) return { status: 404, error: 'The school has not set up terms yet.' };
 
-  // Subjects offered in this class, in order.
-  const [links, subjectRecords] = await Promise.all([
-    listRecords('classSubjects', { schoolId }),
-    listRecords('subjects', { schoolId }),
-  ]);
-  const subjectById = new Map(subjectRecords.filter(live).map((s) => [s.id, s]));
-  const subjects = links
-    .filter((l) => live(l) && l.class_id === klass.id && subjectById.has(l.subject_id))
-    .map((l) => ({ ...subjectById.get(l.subject_id), order: l.order ?? 999 }))
+  const enrollmentForChosen = mine
+    .filter((enrollment) => classById.get(enrollment.class_id)?.year_id === chosen.year_id)
+    .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))[0];
+  const scoreClassId = studentScores.find((score) => score.term_id === chosen.id)?.class_id;
+  const klass = (enrollmentForChosen && classById.get(enrollmentForChosen.class_id))
+    || (scoreClassId && classById.get(scoreClassId))
+    || (currentEnrollment && classById.get(currentEnrollment.class_id))
+    || (mine.length ? classById.get(mine[mine.length - 1].class_id) : null);
+  if (!klass) return { status: 404, error: 'This student has no class enrolled yet. Contact the school.' };
+  const year = yearById.get(chosen.year_id) || yearById.get(klass.year_id) || chosen.year || null;
+
+  const termsOut = [...visibleTerms].sort(compareTermsAscending).map((term) => {
+    const enrollment = mine.find((row) => classById.get(row.class_id)?.year_id === term.year_id);
+    const termClass = enrollment ? classById.get(enrollment.class_id) : null;
+    return {
+      id: term.id, name: termLabel(term), number: term.number || null,
+      year_id: term.year_id, year_name: yearLabel(term.year) || yearLabel(yearById.get(term.year_id)),
+      class_name: termClass?.name || '', has_scores: studentScores.some((score) => score.term_id === term.id),
+      locked: term.locked === true,
+    };
+  });
+
+  const subjectById = new Map(records.subjects.map((subject) => [subject.id, subject]));
+  const subjects = records.classSubjects
+    .filter((link) => link.class_id === klass.id && subjectById.has(link.subject_id))
+    .map((link) => ({ ...subjectById.get(link.subject_id), order: link.order ?? 999 }))
     .sort((a, b) => a.order - b.order);
 
-  // Whole-class scores for the chosen term -> class broadsheet -> this student's row
-  // (that is what carries positions, class size and the class average).
-  const classStudentIds = new Set(enrollments.filter((e) => live(e) && e.class_id === klass.id).map((e) => e.student_id));
+  const classStudentIds = new Set(records.enrollments.filter((enrollment) => enrollment.class_id === klass.id).map((enrollment) => enrollment.student_id));
   classStudentIds.add(student.id);
-  const classStudents = students.filter((s) => classStudentIds.has(s.id));
-  const termScores = classScores.filter((s) => s.term_id === chosen.id);
+  const classStudents = records.students.filter((row) => classStudentIds.has(row.id));
+  const termScores = records.scoreEntries.filter((score) => score.class_id === klass.id && score.term_id === chosen.id);
   const byStudent = new Map();
   for (const entry of termScores) {
     if (!byStudent.has(entry.student_id)) byStudent.set(entry.student_id, []);
     byStudent.get(entry.student_id).push(entry);
   }
-  const config = await gradingConfig(schoolId);
+  const config = gradingConfig(records.settings);
   const broadsheet = classBroadsheet({ students: classStudents, scoresByStudent: byStudent, subjects, weights: config.weights, scale: config.scale });
-  const row = broadsheet.find((r) => r.student.id === student.id) || null;
+  const row = broadsheet.find((item) => item.student.id === student.id) || null;
 
-  // Attendance, fees and remarks for the card.
-  const attendanceRows = (await listRecords('attendance', { schoolId }))
-    .filter((a) => live(a) && a.student_id === student.id && a.term_id === chosen.id);
-  const attendance = attendanceTotals(attendanceRows);
-
-  const [feeStructures, payments] = await Promise.all([
-    listRecords('feeStructures', { schoolId }),
-    listRecords('payments', { schoolId }),
-  ]);
-  const structure = feeStructures.find((f) => live(f) && f.class_id === klass.id && f.term_id === chosen.id) || null;
+  const attendance = attendanceTotals(records.attendance.filter((item) => item.student_id === student.id && item.term_id === chosen.id));
+  const structure = records.feeStructures.find((item) => item.class_id === klass.id && item.term_id === chosen.id)
+    || records.feeStructures.find((item) => !item.class_id && item.term_id === chosen.id) || null;
   const due = structure ? structureTotal(structure) : 0;
-  const paid = payments
-    .filter((p) => live(p) && p.student_id === student.id && p.term_id === chosen.id)
-    .reduce((acc, p) => acc + Math.max(0, Math.round(Number(p.amount) || 0)), 0);
-
-  const comments = (await listRecords('reportComments', { schoolId }))
-    .filter((c) => live(c) && c.student_id === student.id && c.term_id === chosen.id)
+  const paid = records.payments
+    .filter((payment) => payment.student_id === student.id && payment.term_id === chosen.id)
+    .reduce((sum, payment) => sum + Math.max(0, Math.round(Number(payment.amount) || 0)), 0);
+  const comments = records.reportComments
+    .filter((comment) => comment.student_id === student.id && comment.term_id === chosen.id)
     .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
   const comment = comments[0] || null;
+  const nextTerm = records.settings.find((setting) => setting.key === 'next_term')?.value?.[chosen.id] || null;
 
-  const settingsRows = (await listRecords('settings', { schoolId })).filter(live);
-  const nextTerm = settingsRows.find((s) => s.key === 'next_term')?.value?.[chosen.id] || null;
-
-  res.json({
-    school: {
-      id: school.id, name: school.name || '', motto: school.motto || '', address: school.address || '',
-      phone: school.phone || '', email: school.email || '', headteacher_name: school.headteacher_name || '', logo: school.logo || null,
+  return {
+    status: 200,
+    body: {
+      school: publicSchool(school),
+      student: publicStudent(student),
+      class_name: klass.name || '', year_name: yearLabel(year),
+      terms: termsOut, history_allowed: historyAllowed,
+      term: { id: chosen.id, name: termLabel(chosen), number: chosen.number || null, year_id: chosen.year_id },
+      result: row ? {
+        subjects: (row.subjects || []).map((subject) => ({
+          subject_id: subject.subject_id, name: subject.name, short_name: subject.short_name,
+          class_score: subject.class_score, exam_score: subject.exam_score, total: subject.total,
+          grade: subject.grade, remark: subject.remark, position: subject.position,
+        })),
+        total: row.total ?? null, average: row.average ?? null, grade: row.grade || '', remark: row.remark || '',
+        position: row.position ?? null, class_size: row.classSize ?? classStudents.length, class_average: row.classAverage ?? null,
+      } : null,
+      attendance,
+      fees: { due, paid, balance: Math.max(0, due - paid) },
+      comment: comment ? {
+        conduct: comment.conduct || '', attitude: comment.attitude || '', interest: comment.interest || '',
+        teacher_comment: comment.teacher_comment || '', headteacher_comment: comment.headteacher_comment || '',
+      } : null,
+      next_term: nextTerm,
     },
-    student: { id: student.id, name: student.name || '', index_number: student.index_number || '', gender: student.gender || '' },
-    class_name: klass.name || '',
-    year_name: year?.name || '',
-    terms: termsOut,
-    term: { id: chosen.id, name: chosen.name || `Term ${chosen.number || ''}` },
-    result: row ? {
-      subjects: (row.subjects || []).map((s) => ({
-        subject_id: s.subject_id, name: s.name, short_name: s.short_name,
-        class_score: s.class_score, exam_score: s.exam_score, total: s.total,
-        grade: s.grade, remark: s.remark, position: s.position,
-      })),
-      total: row.total ?? null, average: row.average ?? null, grade: row.grade || '', remark: row.remark || '',
-      position: row.position ?? null, class_size: row.classSize ?? classStudents.length, class_average: row.classAverage ?? null,
-    } : null,
-    attendance,
-    fees: { due, paid, balance: Math.max(0, due - paid) },
-    comment: comment ? {
-      conduct: comment.conduct || '', attitude: comment.attitude || '', interest: comment.interest || '',
-      teacher_comment: comment.teacher_comment || '', headteacher_comment: comment.headteacher_comment || '',
-    } : null,
-    next_term: nextTerm,
+  };
+}
+
+/** Group only the authenticated student's payments into printable term/year receipts. */
+function receiptsForStudent(student, school, records) {
+  const yearById = new Map(records.academicYears.map((year) => [year.id, year]));
+  const termById = new Map(records.terms.map((term) => [term.id, term]));
+  const classById = new Map(records.classes.map((klass) => [klass.id, klass]));
+  const payments = records.payments
+    .filter((payment) => payment.student_id === student.id)
+    .sort((a, b) => String(b.paid_on || b.created_at || '').localeCompare(String(a.paid_on || a.created_at || '')));
+  const groups = new Map();
+  for (const payment of payments) {
+    const term = termById.get(payment.term_id) || null;
+    const year = yearById.get(payment.year_id) || (term ? yearById.get(term.year_id) : null);
+    const key = term?.id || year?.id || 'general';
+    if (!groups.has(key)) groups.set(key, { key, term, year, payments: [] });
+    groups.get(key).payments.push(payment);
+  }
+  return [...groups.values()].map((group) => {
+    const enrollment = records.enrollments
+      .filter((row) => row.student_id === student.id && classById.get(row.class_id)?.year_id === group.year?.id)
+      .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))[0];
+    const klass = enrollment ? classById.get(enrollment.class_id) : null;
+    const structure = records.feeStructures.find((row) => row.term_id === group.term?.id && row.class_id === klass?.id)
+      || records.feeStructures.find((row) => row.term_id === group.term?.id && !row.class_id) || null;
+    const due = structure ? structureTotal(structure) : 0;
+    const safePayments = group.payments.map((payment) => ({
+      id: payment.id, receipt_number: payment.receipt_number || '', amount: Math.max(0, Math.round(Number(payment.amount) || 0)),
+      method: payment.method || '', reference: payment.reference || '', note: payment.note || '',
+      paid_on: payment.paid_on || payment.created_at?.slice(0, 10) || '', created_at: payment.created_at || '',
+    }));
+    const totalPaid = safePayments.reduce((sum, payment) => sum + payment.amount, 0);
+    return {
+      id: group.key, term_id: group.term?.id || null, term_name: group.term ? termLabel(group.term) : 'School fees',
+      year_id: group.year?.id || null, year_name: yearLabel(group.year),
+      total_paid: totalPaid, due, balance: Math.max(0, due - totalPaid), payments: safePayments,
+      term_number: group.term?.number || null,
+      school: publicSchool(school), student: parentStudent(student),
+    };
+  }).sort((a, b) => String(b.year_name).localeCompare(String(a.year_name)) || Number(b.term_number || 0) - Number(a.term_number || 0));
+}
+
+function historyForStudent(student, records) {
+  const yearById = new Map(records.academicYears.map((year) => [year.id, year]));
+  const classById = new Map(records.classes.map((klass) => [klass.id, klass]));
+  const enrolledYearIds = new Set(records.enrollments
+    .filter((row) => row.student_id === student.id && classById.has(row.class_id))
+    .map((row) => classById.get(row.class_id).year_id));
+  const scoredTermIds = new Set(records.scoreEntries.filter((row) => row.student_id === student.id).map((row) => row.term_id));
+  const paidTermIds = new Set(records.payments.filter((row) => row.student_id === student.id).map((row) => row.term_id).filter(Boolean));
+  return records.terms
+    .filter((term) => enrolledYearIds.has(term.year_id) || scoredTermIds.has(term.id) || paidTermIds.has(term.id))
+    .map((term) => ({
+      term_id: term.id, id: term.id, term_name: termLabel(term), name: termLabel(term),
+      year_id: term.year_id, year_name: yearLabel(yearById.get(term.year_id)), number: term.number || null,
+      has_result: scoredTermIds.has(term.id), has_scores: scoredTermIds.has(term.id), locked: term.locked === true,
+    }))
+    .sort((a, b) => String(b.year_name).localeCompare(String(a.year_name)) || Number(b.number || 0) - Number(a.number || 0));
+}
+
+publicRouter.get('/schools', wrap(async (req, res) => {
+  const ids = await enabledSchoolIds();
+  const schools = (await listRecords('schools'))
+    .filter((school) => live(school) && ids.has(school.id))
+    .map((school) => ({ id: school.id, name: school.name || '', motto: school.motto || '' }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  res.json({ schools });
+}));
+
+// Original no-login checker. Supplying a valid guardian phone also unlocks historical terms.
+publicRouter.post('/results', wrap(async (req, res) => {
+  if (rateLimited(req)) return res.status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+  let identity = null;
+  if (bearerToken(req)) {
+    identity = await resolveParentIdentity(req, req.body || {}, { tokenRequired: true });
+    if (identity.error) return res.status(identity.status).json({ error: identity.error });
+  }
+  const schoolId = identity?.school.id || String(req.body?.school_id || '').trim();
+  const indexNumber = identity?.student.index_number || String(req.body?.index_number || '').trim();
+  const dobInput = identity?.student.date_of_birth || String(req.body?.date_of_birth || '').trim();
+  const guardianPhone = identity?.student.guardian_phone || String(req.body?.guardian_phone || '').trim();
+  const termId = String(req.body?.term_id || '').trim();
+  if (!schoolId || !indexNumber || !dobInput) return res.status(400).json({ error: 'Choose the school and enter the index number and date of birth.' });
+  const result = await buildPublicResult({ schoolId, indexNumber, dobInput, termId, guardianPhone });
+  if (result.error) return res.status(result.status).json({ error: result.error });
+  res.json(result.body);
+}));
+
+// Parent portal login uses the same three registered details as the verified checker, then
+// issues a short-lived, server-only bearer session. No guardian password is synced to devices.
+publicRouter.post('/parent/login', wrap(async (req, res) => {
+  if (rateLimited(req)) return res.status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+  const identity = await findParentStudent({
+    schoolId: String(req.body?.school_id || '').trim(), indexNumber: String(req.body?.index_number || '').trim(),
+    dateOfBirth: String(req.body?.date_of_birth || '').trim(), guardianPhone: String(req.body?.guardian_phone || '').trim(),
+  });
+  if (!identity) return res.status(404).json({ error: PARENT_NO_MATCH });
+  const session = await createParentSession(identity.student);
+  await recordAudit({ schoolId: identity.school.id, action: 'parent.login', details: { student_id: identity.student.id } });
+  res.json({
+    ...session, student: parentStudent(identity.student), school: { id: identity.school.id, name: identity.school.name || '', logo: identity.school.logo || null },
+  });
+}));
+
+publicRouter.post('/parent/logout', wrap(async (req, res) => {
+  await destroyParentSession(bearerToken(req));
+  res.json({ ok: true });
+}));
+
+publicRouter.post('/parent/result', wrap(async (req, res) => {
+  if (rateLimited(req)) return res.status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+  const identity = await resolveParentIdentity(req, req.body || {}, { tokenRequired: true });
+  if (identity.error) return res.status(identity.status).json({ error: identity.error });
+  const result = await buildPublicResult({
+    schoolId: identity.school.id, indexNumber: identity.student.index_number,
+    dobInput: identity.student.date_of_birth, guardianPhone: identity.student.guardian_phone,
+    termId: String(req.body?.term_id || '').trim(),
+  });
+  if (result.error) return res.status(result.status).json({ error: result.error });
+  res.json(result.body);
+}));
+
+publicRouter.post('/parent/history', wrap(async (req, res) => {
+  if (rateLimited(req)) return res.status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+  const identity = await resolveParentIdentity(req, req.body || {});
+  if (identity.error) return res.status(identity.status).json({ error: identity.error });
+  const records = await loadSchoolRecords(identity.school.id);
+  const history = historyForStudent(identity.student, records);
+  const receipts = receiptsForStudent(identity.student, identity.school, records);
+  res.json({
+    student: parentStudent(identity.student), school: publicSchool(identity.school), history_allowed: true,
+    history, terms: history, receipts,
+  });
+}));
+
+publicRouter.post('/parent/receipts', wrap(async (req, res) => {
+  if (rateLimited(req)) return res.status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+  const identity = await resolveParentIdentity(req, req.body || {});
+  if (identity.error) return res.status(identity.status).json({ error: identity.error });
+  const records = await loadSchoolRecords(identity.school.id);
+  res.json({
+    student: parentStudent(identity.student), school: publicSchool(identity.school), history_allowed: true,
+    receipts: receiptsForStudent(identity.student, identity.school, records),
   });
 }));

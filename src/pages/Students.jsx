@@ -18,7 +18,11 @@ import { parseCSVObjects, mapStudentRows, sheetGridToObjects, pickStudentSheet, 
 import { resizeImageFile } from '../lib/image.js';
 import { formatDate } from '../lib/calc/attendance.js';
 
-const EMPTY = { name: '', index_number: '', gender: '', date_of_birth: '', guardian_name: '', guardian_phone: '', address: '', notes: '', photo: null };
+const EMPTY = {
+  name: '', index_number: '', gender: '', date_of_birth: '', guardian_name: '', guardian_phone: '',
+  parent_history_opt_in: false, notification_consent: { whatsapp: false, sms: false, updated_at: null },
+  address: '', notes: '', photo: null,
+};
 
 export default function Students() {
   const { school, user, role, canWrite, online } = useApp();
@@ -86,7 +90,14 @@ export default function Students() {
     setForm({
       name: student.name || '', index_number: student.index_number || '', gender: student.gender || '',
       date_of_birth: student.date_of_birth || '', guardian_name: student.guardian_name || '',
-      guardian_phone: student.guardian_phone || '', address: student.address || '', notes: student.notes || '', photo: student.photo || null,
+      guardian_phone: student.guardian_phone || '',
+      parent_history_opt_in: student.parent_history_opt_in === true,
+      notification_consent: {
+        whatsapp: student.notification_consent?.whatsapp === true,
+        sms: student.notification_consent?.sms === true,
+        updated_at: student.notification_consent?.updated_at || null,
+      },
+      address: student.address || '', notes: student.notes || '', photo: student.photo || null,
     });
     setFormClass(currentEnrollment.get(student.id)?.class_id || '');
     setError(''); setShowForm(true);
@@ -96,9 +107,24 @@ export default function Students() {
     e.preventDefault();
     setError('');
     if (!form.name.trim()) { setError('Student name is required.'); return; }
+    const wantsPermission = form.parent_history_opt_in || form.notification_consent?.whatsapp || form.notification_consent?.sms;
+    if (wantsPermission && !form.guardian_phone.trim()) { setError('Add a guardian phone number before recording guardian permissions.'); return; }
     setSaving(true);
     try {
-      const clean = { ...form, name: form.name.trim(), guardian_phone: form.guardian_phone ? normalizePhone(form.guardian_phone) : '' };
+      const previousConsent = editing?.notification_consent || {};
+      const nextConsent = { whatsapp: form.notification_consent?.whatsapp === true, sms: form.notification_consent?.sms === true };
+      const consentChanged = previousConsent.whatsapp !== nextConsent.whatsapp
+        || previousConsent.sms !== nextConsent.sms
+        || Boolean(editing?.parent_history_opt_in) !== Boolean(form.parent_history_opt_in);
+      const hasPermission = form.parent_history_opt_in || nextConsent.whatsapp || nextConsent.sms;
+      const consentUpdatedAt = consentChanged || (hasPermission && !previousConsent.updated_at)
+        ? new Date().toISOString()
+        : (previousConsent.updated_at || null);
+      const clean = {
+        ...form, name: form.name.trim(), guardian_phone: form.guardian_phone ? normalizePhone(form.guardian_phone) : '',
+        parent_history_opt_in: form.parent_history_opt_in === true,
+        notification_consent: { ...nextConsent, updated_at: hasPermission ? consentUpdatedAt : new Date().toISOString() },
+      };
       let student;
       if (editing) {
         student = await updateStudent(editing.id, clean);
@@ -255,9 +281,27 @@ export default function Students() {
               <Field label="Guardian name">
                 <Input value={form.guardian_name} onChange={(e) => setForm((f) => ({ ...f, guardian_name: e.target.value }))} placeholder="e.g. Mr. Mensah" />
               </Field>
-              <Field label="Guardian phone" hint="For WhatsApp / SMS fee reminders">
+              <Field label="Guardian phone" hint="Required for parent history and automated notifications">
                 <Input type="tel" value={form.guardian_phone} onChange={(e) => setForm((f) => ({ ...f, guardian_phone: e.target.value }))} placeholder="0244 123 456" />
               </Field>
+              <div className="rounded-2xl border border-cream-300 bg-cream-50 p-3.5 sm:col-span-2 dark:border-zinc-700 dark:bg-zinc-800/50">
+                <p className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">Guardian permissions</p>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">Only record these after the guardian has agreed. Each permission can be withdrawn later by editing this student.</p>
+                <div className="mt-3 space-y-2.5">
+                  <label className="flex items-start gap-2 text-sm text-zinc-700 dark:text-zinc-200">
+                    <input type="checkbox" className="mt-0.5 size-4 accent-brand-700" checked={form.parent_history_opt_in} onChange={(e) => setForm((f) => ({ ...f, parent_history_opt_in: e.target.checked }))} />
+                    <span>Allow parent history &amp; fee receipts <span className="block text-xs text-zinc-500">Previous terms and printable receipts through the verified parent checker.</span></span>
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-200">
+                    <input type="checkbox" className="size-4 accent-brand-700" checked={form.notification_consent?.whatsapp === true} onChange={(e) => setForm((f) => ({ ...f, notification_consent: { ...f.notification_consent, whatsapp: e.target.checked } }))} />
+                    Consent to automated WhatsApp result and receipt alerts
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-200">
+                    <input type="checkbox" className="size-4 accent-brand-700" checked={form.notification_consent?.sms === true} onChange={(e) => setForm((f) => ({ ...f, notification_consent: { ...f.notification_consent, sms: e.target.checked } }))} />
+                    Consent to automated SMS result and receipt alerts
+                  </label>
+                </div>
+              </div>
               <Field label="Address" className="sm:col-span-2">
                 <Input value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} />
               </Field>

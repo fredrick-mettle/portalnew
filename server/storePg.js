@@ -59,19 +59,48 @@ CREATE TABLE IF NOT EXISTS school_backups (
   data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_backups_school ON school_backups(school_id, created_at);
+CREATE TABLE IF NOT EXISTS server_events (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  school_id TEXT,
+  status TEXT,
+  data JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_server_events_query ON server_events(kind, school_id, created_at);
 ALTER TABLE records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE server_meta ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscription_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE school_backups ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON records, server_meta, sessions, subscriptions, subscription_payments, school_backups FROM anon, authenticated;
+ALTER TABLE server_events ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON records, server_meta, sessions, subscriptions, subscription_payments, school_backups, server_events FROM anon, authenticated;
 INSERT INTO server_meta (key, value) VALUES ('seq', '0'::jsonb) ON CONFLICT (key) DO NOTHING;
 `;
 
 function toISO(value) {
   if (value == null) return null;
   return value instanceof Date ? value.toISOString() : String(value);
+}
+
+function eventData(event) {
+  const { id, kind, school_id, status, created_at, updated_at, ...data } = event;
+  return data;
+}
+
+function eventFromRow(row) {
+  if (!row) return null;
+  return {
+    ...(typeof row.data === 'string' ? JSON.parse(row.data) : row.data),
+    id: row.id,
+    kind: row.kind,
+    school_id: row.school_id,
+    status: row.status,
+    created_at: toISO(row.created_at),
+    updated_at: toISO(row.updated_at),
+  };
 }
 
 export function createPgStore({ connectionString }) {
@@ -272,6 +301,41 @@ export function createPgStore({ connectionString }) {
       const extra = res.rows.slice(Math.max(0, keep));
       for (const r of extra) await q().query('DELETE FROM school_backups WHERE id = $1', [r.id]);
       return extra.length;
+    },
+
+    // ---- server-only audit + notification events (never synced or included in backups) ----
+    async insertServerEvent(event) {
+      const ts = event.created_at || new Date().toISOString();
+      const res = await q().query(`
+        INSERT INTO server_events (id, kind, school_id, status, data, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
+        ON CONFLICT(id) DO NOTHING
+      `, [event.id, event.kind, event.school_id ?? null, event.status ?? null, JSON.stringify(eventData(event)), ts, event.updated_at || ts]);
+      return res.rowCount > 0;
+    },
+    async getServerEvent(id) {
+      const res = await q().query('SELECT * FROM server_events WHERE id = $1', [id]);
+      return eventFromRow(res.rows[0]);
+    },
+    async listServerEvents({ kind = null, schoolId = null, status = null, limit = 100 } = {}) {
+      const where = [];
+      const params = [];
+      if (kind) { params.push(kind); where.push(`kind = $${params.length}`); }
+      if (schoolId) { params.push(schoolId); where.push(`school_id = $${params.length}`); }
+      if (status) { params.push(status); where.push(`status = $${params.length}`); }
+      params.push(Math.max(1, Math.min(500, Number(limit) || 100)));
+      const res = await q().query(`
+        SELECT * FROM server_events${where.length ? ` WHERE ${where.join(' AND ')}` : ''}
+        ORDER BY created_at DESC LIMIT $${params.length}
+      `, params);
+      return res.rows.map(eventFromRow);
+    },
+    async updateServerEvent(id, patch) {
+      const current = await store.getServerEvent(id);
+      if (!current) return null;
+      const updated = { ...current, ...patch, id, kind: current.kind, school_id: current.school_id, updated_at: new Date().toISOString() };
+      await q().query('UPDATE server_events SET status = $2, data = $3::jsonb, updated_at = $4 WHERE id = $1', [id, updated.status ?? null, JSON.stringify(eventData(updated)), updated.updated_at]);
+      return store.getServerEvent(id);
     },
 
     // ---- transactions ----

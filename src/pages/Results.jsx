@@ -2,7 +2,7 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  ClipboardList, Lock, LockOpen, Table2, MessageSquareText, Check, Sparkles,
+  ClipboardList, Lock, LockOpen, Table2, MessageSquareText, Check, Sparkles, BellRing,
 } from 'lucide-react';
 import { useApp } from '../ui/context.js';
 import {
@@ -19,6 +19,8 @@ import {
 } from '../lib/calc/grading.js';
 import { DEFAULT_GRADE_SCALE, DEFAULT_SCORE_WEIGHTS, CONDUCT_RATINGS } from '../../shared/constants.js';
 import { getSetting } from '../db/repo.js';
+import { api } from '../sync/api.js';
+import { getSession } from '../sync/engine.js';
 
 /** Load weights and grading scale for the school. */
 export function useGradingConfig(schoolId) {
@@ -85,7 +87,7 @@ export function useMyClasses() {
 }
 
 export default function Results() {
-  const { school, user, role, canWrite } = useApp();
+  const { school, user, role, canWrite, online } = useApp();
   const schoolId = school?.id;
   const { year, classes } = useMyClasses();
   const terms = useRows('terms');
@@ -95,6 +97,7 @@ export default function Results() {
   const [subjectId, setSubjectId] = useState('');
   const [confirmLockOpen, setConfirmLockOpen] = useState(false);
   const [locking, setLocking] = useState(false);
+  const [publishing, setPublishing] = useState(false);
 
   const yearTermList = yearTerms(terms, year?.id);
   useEffect(() => { if (!classId && classes?.length) setClassId(classes[0].id); }, [classes, classId]);
@@ -113,6 +116,21 @@ export default function Results() {
   const term = yearTermList.find((t) => t.id === termId) || null;
   const locked = Boolean(term?.locked);
   const canLock = ['school_admin', 'headteacher'].includes(role) && canWrite;
+
+  async function publishGuardianAlerts() {
+    if (!term || publishing) return;
+    if (!online) { toast('Connect to the internet to queue guardian alerts.', 'error'); return; }
+    setPublishing(true);
+    try {
+      const token = (await getSession())?.token;
+      if (!token) throw new Error('Sign in online again to queue guardian alerts.');
+      const res = await api('/notifications/publish', { method: 'POST', token, body: { term_id: term.id, confirm: 'PUBLISH' } });
+      const queued = res?.queued?.queued || 0;
+      const accepted = res?.delivery?.sent || 0;
+      toast(`Queued ${queued} guardian alert${queued === 1 ? '' : 's'}. ${accepted} provider acceptance${accepted === 1 ? '' : 's'}; check Settings → Security & alerts for status.`);
+    } catch (err) { toast(err?.message || 'Could not queue guardian alerts.', 'error'); }
+    finally { setPublishing(false); }
+  }
 
   if (!year) {
     return (
@@ -160,8 +178,9 @@ export default function Results() {
       </div>
 
       {locked ? (
-        <Banner tone="warning" icon={Lock} className="mb-4" title={`${term.name} is locked`}>
-          Scores and comments for this term cannot be edited. Ask the school admin or headteacher to unlock it if a correction is needed.
+        <Banner tone="warning" icon={Lock} className="mb-4" title={`${term.name} is locked`}
+          action={canLock ? <button type="button" className="btn-secondary btn-sm" onClick={publishGuardianAlerts} disabled={publishing}>{publishing ? <Spinner /> : <BellRing className="size-4" />}Queue guardian alerts</button> : null}>
+          Scores and comments for this term cannot be edited. Ask the school admin or headteacher to unlock it if a correction is needed. Guardian alerts require consent and a configured provider.
         </Banner>
       ) : null}
 

@@ -175,6 +175,43 @@ export function useAppState() {
     }
   }
 
+  /** Store a successful online login (including a completed MFA challenge) locally. */
+  const acceptOnlineLogin = useCallback(async (res, clean, password) => {
+    const localExisting = await db.users.get(res.user.id);
+    const userRecord = {
+      ...(localExisting || {}),
+      ...res.user,
+      password_hash: res.user.password_hash || localExisting?.password_hash || null,
+      password_salt: res.user.password_salt || localExisting?.password_salt || null,
+      password_iterations: res.user.password_iterations || localExisting?.password_iterations || null,
+    };
+    if (!userRecord.password_hash && password) {
+      // The server redacts password hashes. Keep the local offline credential after either
+      // a normal login or a completed second-factor challenge.
+      const pw = await hashPassword(password);
+      userRecord.password_hash = pw.hash;
+      userRecord.password_salt = pw.salt;
+      userRecord.password_iterations = pw.iterations;
+    }
+    await db.users.put(userRecord);
+    if (res.school) await db.schools.put(res.school);
+    if (res.subscription) {
+      await setMeta('subscription', {
+        status: res.subscription.status, paid_until: res.subscription.paid_until,
+        last_checked_at: Date.now(), trial: res.subscription.status === 'trial',
+      });
+    }
+    const username = clean || res.user.username || '';
+    const newSession = { token: res.token, expires_at: res.expires_at, user: publicUser(userRecord), school: res.school || null, username };
+    await setSession(newSession);
+    await setMeta('active_user_id', userRecord.id);
+    await setMeta(`token:${userRecord.id}`, res.token);
+    setSessionState(newSession);
+    setUser(userRecord);
+    setSchool(res.school || null);
+    return { ok: true };
+  }, []);
+
   /**
    * Sign in. Goes to the server first when online (so credentials are confirmed and the
    * user record is pulled down); falls back to the local user record when offline.
@@ -206,36 +243,8 @@ export function useAppState() {
     if (online) {
       try {
         const res = await api('/auth/login', { method: 'POST', body: { username: clean, password } });
-        // Store the user record locally (with password hash so offline login works later).
-        const localExisting = await db.users.get(res.user.id);
-        const userRecord = {
-          ...(localExisting || {}),
-          ...res.user,
-          password_hash: res.user.password_hash || localExisting?.password_hash || null,
-          password_salt: res.user.password_salt || localExisting?.password_salt || null,
-          password_iterations: res.user.password_iterations || localExisting?.password_iterations || null,
-        };
-        if (!userRecord.password_hash) {
-          // Server redacted the hash (rare): derive and keep locally.
-          const pw = await hashPassword(password);
-          userRecord.password_hash = pw.hash; userRecord.password_salt = pw.salt; userRecord.password_iterations = pw.iterations;
-        }
-        await db.users.put(userRecord);
-        if (res.school) await db.schools.put(res.school);
-        if (res.subscription) {
-          await setMeta('subscription', {
-            status: res.subscription.status, paid_until: res.subscription.paid_until,
-            last_checked_at: Date.now(), trial: res.subscription.status === 'trial',
-          });
-        }
-        const newSession = { token: res.token, expires_at: res.expires_at, user: publicUser(userRecord), school: res.school || null, username: clean };
-        await setSession(newSession);
-        await setMeta('active_user_id', userRecord.id);
-        await setMeta(`token:${userRecord.id}`, res.token); // lets this device sign in offline later and still sync
-        setSessionState(newSession);
-        setUser(userRecord);
-        setSchool(res.school || null);
-        return { ok: true };
+        if (res.requires_mfa) return { requiresMfa: true, challenge: res.challenge };
+        return acceptOnlineLogin(res, clean, password);
       } catch (err) {
         // Wrong password / disabled account: report directly.
         if (err.status === 400 || err.status === 401 || err.status === 403) return { error: err.message };
@@ -250,6 +259,7 @@ export function useAppState() {
     const ok = await verifyPassword(password, local);
     if (!ok) return { error: 'Incorrect username or password.' };
     if (local.active === false) return { error: 'This account has been disabled.' };
+    if (local.mfa_enabled) return { error: 'Two-factor authentication is enabled. Connect to the internet and sign in with your authenticator app.' };
     const localSchool = local.school_id ? await db.schools.get(local.school_id) : null;
     const savedToken = await getMeta(`token:${local.id}`, null);
     const newSession = { token: savedToken || null, user: publicUser(local), school: localSchool || null, username: clean };
@@ -259,7 +269,19 @@ export function useAppState() {
     setUser(local);
     setSchool(newSession.school || null);
     return { ok: true, offline: true };
-  }, [online, schoolId]);
+  }, [online, acceptOnlineLogin]);
+
+  /** Complete the second factor after the server has verified the password. */
+  const verifyMfa = useCallback(async ({ challenge, code, password, username }) => {
+    const clean = String(username || '').trim().toLowerCase();
+    if (!challenge || !code) return { error: 'Enter the 6-digit code from your authenticator app.' };
+    try {
+      const res = await api('/auth/verify-mfa', { method: 'POST', body: { challenge, code } });
+      return await acceptOnlineLogin(res, clean || res.user?.username || '', password);
+    } catch (err) {
+      return { error: err?.message || 'Could not verify the authenticator code.' };
+    }
+  }, [acceptOnlineLogin]);
 
   /**
    * Resume syncing after the 30-day session expired: confirm the password against the local
@@ -273,6 +295,7 @@ export function useAppState() {
     if (!ok) return { error: 'Incorrect password.' };
     try {
       const res = await api('/auth/login', { method: 'POST', body: { username: local.username, password } });
+      if (res.requires_mfa) return { error: 'Two-factor authentication is required. Sign out and sign in again with your authenticator app.' };
       const next = { ...s, token: res.token, expires_at: res.expires_at, expired: false, user: publicUser(local), school: res.school || s.school };
       await setSession(next);
       await setMeta(`token:${local.id}`, res.token);
@@ -340,7 +363,7 @@ export function useAppState() {
   return {
     session, user, school, role, isAdminLike, isTeacher, can, deviceId,
     online, subscription, canWrite: subscription.canWrite,
-    login, logout, relogin, refreshSessionFromServer, enterDemo, removeDemo,
+    login, verifyMfa, logout, relogin, refreshSessionFromServer, enterDemo, removeDemo,
     syncState, pending, sync: () => syncNow(),
     isDemo: Boolean(session?.demo),
     ready: session !== undefined,

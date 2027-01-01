@@ -10,6 +10,8 @@ import { canSync, tablesForUser } from '../../src/sync/scope.js';
 import { sameContent } from '../../src/sync/merge.js';
 import { requireAuth, wrap } from '../middleware.js';
 import { refreshSubscription } from '../auth.js';
+import { recordAudit } from '../audit.js';
+import { queueFromSyncChanges } from '../notifications.js';
 
 export const syncRouter = Router();
 
@@ -64,6 +66,7 @@ export async function handleSync(user, body) {
   const applied = [];
   const rejected = [];
   const conflicts = [];
+  const notificationRecords = { terms: [], scoreEntries: [], payments: [], settings: [] };
 
   await tx(async () => {
     for (const [tbl, records] of Object.entries(changes)) {
@@ -113,9 +116,25 @@ export async function handleSync(user, body) {
       }
       if (winners.size === 0) continue;
       const written = await putRecords(tbl, [...winners.values()]);
-      for (const w of written) applied.push({ table: tbl, id: w.id, seq: w.seq });
+      for (const w of written) {
+        applied.push({ table: tbl, id: w.id, seq: w.seq });
+        if (notificationRecords[tbl]) notificationRecords[tbl].push(winners.get(w.id));
+      }
     }
   });
+
+  if (user.school_id && applied.length) {
+    const tables = {};
+    for (const item of applied) tables[item.table] = (tables[item.table] || 0) + 1;
+    await recordAudit({ user, action: 'sync.records', details: { tables } });
+    try {
+      await queueFromSyncChanges(user.school_id, notificationRecords);
+    } catch (err) {
+      // A messaging/queue problem must never undo or block school data synchronization.
+      console.error('[notifications] queue after sync failed:', err?.message || err);
+      await recordAudit({ user, action: 'notification.queue_failed', status: 'failed' });
+    }
+  }
 
   if (user.school_id && deviceId) {
     try { await touchLastSync(user.school_id, deviceId); } catch { /* activity stats must never break a sync */ }
