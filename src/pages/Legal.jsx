@@ -1,5 +1,5 @@
-// Public Privacy policy (/privacy) and Terms of use (/terms) — plain English,
-// shown without signing in, linked from the landing page footer.
+// Public Privacy policy (/privacy), Terms of use (/terms), and Cookie policy (/cookies).
+// Plain English, shown without signing in, linked from the landing page footer.
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ShieldCheck, FileText } from 'lucide-react';
 import { METPORTAL_PHONE as PHONE } from '../lib/contact.js';
@@ -80,16 +80,42 @@ function Terms() {
   );
 }
 
+function Cookies() {
+  return (
+    <>
+      <Section title="The cookie we use">
+        <p>METPORTAL uses one necessary first-party cookie, <code className="rounded bg-cream-100 px-1 py-0.5 text-xs dark:bg-zinc-800">metportal_cookie_consent</code>, to remember whether you accepted or declined optional cookies. It contains only that choice, lasts for six months, and does not contain school, staff or pupil information.</p>
+      </Section>
+      <Section title="Essential browser storage">
+        <p>The app also uses localStorage and IndexedDB to keep you signed in, remember language and theme preferences, and save school records for offline use. These are essential browser-storage technologies, not advertising cookies. Blocking them may prevent sign-in, saved preferences or offline records from working.</p>
+      </Section>
+      <Section title="Optional cookies">
+        <p>There are currently no advertising, analytics or tracking cookies. If we add optional cookies in the future, we will ask for your choice and update this policy before they are used.</p>
+      </Section>
+      <Section title="Your choices">
+        <p>You can accept or decline optional cookies using the consent banner. You can also block or delete cookies through your browser settings. Deleting the consent cookie simply asks the banner again on your next visit.</p>
+      </Section>
+      <Section title="Questions about cookies">
+        <p>If you have a question about this policy, call or WhatsApp <strong>{PHONE}</strong>. Last updated {UPDATED}.</p>
+      </Section>
+    </>
+  );
+}
+
 export default function Legal({ kind = 'privacy' }) {
   const isPrivacy = kind === 'privacy';
-  const title = isPrivacy ? 'Privacy policy' : 'Terms of use';
+  const isTerms = kind === 'terms';
+  const isCookies = kind === 'cookies';
+  const title = isPrivacy ? 'Privacy policy' : isCookies ? 'Cookie policy' : 'Terms of use';
+  const linkClass = (active) => active ? 'font-bold text-brand-900 dark:text-brand-100' : 'text-zinc-500 hover:underline dark:text-zinc-400';
   return (
     <div className="public-page min-h-dvh bg-cream-100 text-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
-      <header className="mx-auto flex max-w-3xl items-center justify-between px-4 py-5 sm:px-6">
+      <header className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 px-4 py-5 sm:px-6">
         <Link to="/" className="inline-flex items-center gap-2 text-sm font-semibold text-brand-800 hover:underline dark:text-brand-300"><ArrowLeft className="size-4" />Back to METPORTAL</Link>
-        <nav className="flex gap-4 text-sm">
-          <Link to="/privacy" className={isPrivacy ? 'font-bold text-brand-900 dark:text-brand-100' : 'text-zinc-500 hover:underline dark:text-zinc-400'}>Privacy</Link>
-          <Link to="/terms" className={!isPrivacy ? 'font-bold text-brand-900 dark:text-brand-100' : 'text-zinc-500 hover:underline dark:text-zinc-400'}>Terms</Link>
+        <nav className="flex flex-wrap justify-end gap-4 text-sm" aria-label="Legal policies">
+          <Link to="/privacy" aria-current={isPrivacy ? 'page' : undefined} className={linkClass(isPrivacy)}>Privacy</Link>
+          <Link to="/terms" aria-current={isTerms ? 'page' : undefined} className={linkClass(isTerms)}>Terms</Link>
+          <Link to="/cookies" aria-current={isCookies ? 'page' : undefined} className={linkClass(isCookies)}>Cookies</Link>
         </nav>
       </header>
       <main className="mx-auto max-w-3xl px-4 pb-16 sm:px-6">
@@ -99,7 +125,7 @@ export default function Legal({ kind = 'privacy' }) {
             {title}
           </h1>
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">METPORTAL · Last updated {UPDATED}</p>
-          {isPrivacy ? <Privacy /> : <Terms />}
+          {isPrivacy ? <Privacy /> : isCookies ? <Cookies /> : <Terms />}
         </div>
         <p className="mt-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
           Questions? Call or WhatsApp <a href={`tel:${PHONE}`} className="font-semibold text-brand-800 hover:underline dark:text-brand-300">{PHONE}</a>

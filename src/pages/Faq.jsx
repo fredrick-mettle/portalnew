@@ -74,6 +74,7 @@ export default function Faq() {
           <Link to="/faq" className="font-bold text-brand-900 dark:text-brand-100">FAQ</Link>
           <Link to="/privacy" className="text-zinc-500 hover:underline dark:text-zinc-400">Privacy</Link>
           <Link to="/terms" className="text-zinc-500 hover:underline dark:text-zinc-400">Terms</Link>
+          <Link to="/cookies" className="text-zinc-500 hover:underline dark:text-zinc-400">Cookies</Link>
         </nav>
       </header>
 
